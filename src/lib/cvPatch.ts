@@ -13,6 +13,34 @@ export interface CVPatch {
   }>
 }
 
+// JSON schema sent to the model as its structured output format.
+// Length/count limits are not supported by structured outputs, so they stay
+// in the prompt and are enforced by parseAndValidateCVPatch.
+export const CV_PATCH_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    subtitle: { type: "string" },
+    about: { type: "string" },
+    coreSkills: { type: "array", items: { type: "string" } },
+    skillsPriority: { type: "array", items: { type: "string" } },
+    otherSkillsPriority: { type: "array", items: { type: "string" } },
+    experienceTweaks: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          place: { type: "string" },
+          addBullets: { type: "array", items: { type: "string" } },
+        },
+        required: ["place"],
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+} as const satisfies Record<string, unknown>
+
 function normalizeSkillName(value: string): string {
   return value
     .toLowerCase()

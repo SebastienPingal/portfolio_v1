@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
-import OpenAI from "openai"
+import Anthropic from "@anthropic-ai/sdk"
 import {
   buildPrompt,
+  CV_PATCH_JSON_SCHEMA,
   parseAndValidateCVPatch,
   parseLLMJson,
 } from "@/lib/cvPatch"
@@ -9,8 +10,10 @@ import {
 export const maxDuration = 60
 export const runtime = "nodejs"
 
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
+const MODEL = "claude-sonnet-5-5"
+
+const client = new Anthropic({
+  apiKey: process.env.ANTHROPIC_API_KEY,
 })
 
 export async function POST(req: Request) {
@@ -33,18 +36,43 @@ export async function POST(req: Request) {
       )
     }
 
-    if (!process.env.OPENAI_API_KEY) {
+    if (!process.env.ANTHROPIC_API_KEY) {
       return NextResponse.json({ error: "Missing API key" }, { status: 500 })
     }
 
-    const messages = buildPrompt({ jobOfferText, cvSnapshot })
+    const [systemMessage, userMessage] = buildPrompt({ jobOfferText, cvSnapshot })
 
-    const completion = await client.chat.completions.create({
-      model: "gpt-4.1-mini",
-      messages: messages.map((m) => ({ role: m.role, content: m.content })),
+    const response = await client.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      system: systemMessage.content,
+      messages: [{ role: "user", content: userMessage.content }],
+      output_config: {
+        effort: "medium",
+        format: { type: "json_schema", schema: CV_PATCH_JSON_SCHEMA },
+      },
     })
 
-    const raw = completion.choices[0]?.message?.content?.trim()
+    if (response.stop_reason === "refusal") {
+      return NextResponse.json(
+        { error: "Model declined the request" },
+        { status: 502 },
+      )
+    }
+
+    if (response.stop_reason === "max_tokens") {
+      return NextResponse.json(
+        { error: "Model response was truncated" },
+        { status: 502 },
+      )
+    }
+
+    const raw = response.content
+      .filter((block): block is Anthropic.TextBlock => block.type === "text")
+      .map((block) => block.text)
+      .join("")
+      .trim()
+
     if (!raw) {
       return NextResponse.json(
         { error: "Empty model response" },
@@ -57,14 +85,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ patch })
   } catch (error) {
     console.error("❌ Error generating CV patch:", error)
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to generate CV patch",
-      },
-      { status: 500 },
-    )
+
+    const message =
+      error instanceof Anthropic.APIError
+        ? `${error.status ?? ""} ${error.message}`.trim()
+        : error instanceof Error
+          ? error.message
+          : "Failed to generate CV patch"
+
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
