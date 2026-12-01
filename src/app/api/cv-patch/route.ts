@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
+import { auth } from "@/app/api/auth/[...nextauth]/auth"
 import {
   buildPrompt,
   CV_PATCH_JSON_SCHEMA,
+  CVLanguage,
   parseAndValidateCVPatch,
   parseLLMJson,
 } from "@/lib/cvPatch"
@@ -11,6 +13,8 @@ export const maxDuration = 60
 export const runtime = "nodejs"
 
 const MODEL = "claude-sonnet-5-5"
+const MAX_JOB_OFFER_CHARS = 20_000
+const MAX_CV_SNAPSHOT_CHARS = 60_000
 
 const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -18,13 +22,27 @@ const client = new Anthropic({
 
 export async function POST(req: Request) {
   try {
+    // Only signed-in users can spend API credits.
+    const session = await auth()
+    if (!session?.user) {
+      return NextResponse.json({ error: "Sign in to optimize a CV" }, { status: 401 })
+    }
+
     const body = await req.json()
     const jobOfferText = String(body?.jobOfferText ?? "").trim()
     const cvSnapshot = body?.cvSnapshot
+    const language: CVLanguage = body?.language === "en" ? "en" : "fr"
 
     if (!jobOfferText || jobOfferText.length < 20) {
       return NextResponse.json(
         { error: "jobOfferText must be at least 20 characters" },
+        { status: 400 },
+      )
+    }
+
+    if (jobOfferText.length > MAX_JOB_OFFER_CHARS) {
+      return NextResponse.json(
+        { error: `jobOfferText must be at most ${MAX_JOB_OFFER_CHARS} characters` },
         { status: 400 },
       )
     }
@@ -36,11 +54,19 @@ export async function POST(req: Request) {
       )
     }
 
+    if (JSON.stringify(cvSnapshot).length > MAX_CV_SNAPSHOT_CHARS) {
+      return NextResponse.json({ error: "cvSnapshot is too large" }, { status: 400 })
+    }
+
     if (!process.env.ANTHROPIC_API_KEY) {
       return NextResponse.json({ error: "Missing API key" }, { status: 500 })
     }
 
-    const [systemMessage, userMessage] = buildPrompt({ jobOfferText, cvSnapshot })
+    const [systemMessage, userMessage] = buildPrompt({
+      jobOfferText,
+      cvSnapshot,
+      language,
+    })
 
     const response = await client.messages.create({
       model: MODEL,

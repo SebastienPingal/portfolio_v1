@@ -1,5 +1,3 @@
-import { yearsSince, DEV_CAREER_START } from './cvDates'
-
 export interface CVPatch {
   title?: string
   subtitle?: string
@@ -187,72 +185,84 @@ function sanitizeAbout(value: unknown): string | undefined {
   return undefined
 }
 
+export type CVLanguage = "fr" | "en"
+
+const LANGUAGE_NAMES: Record<CVLanguage, string> = {
+  fr: "French",
+  en: "English",
+}
+
+// Fields the model never needs: contact details, photos, hobbies, name.
+// Keeping them out of the request avoids sending personal data to the API.
+const PROMPT_EXCLUDED_FIELDS = [
+  "name",
+  "contact",
+  "activities",
+  "profileImage",
+  "profileImageDark",
+  "profileImagePdf",
+  "profileImageDarkPdf",
+] as const
+
+export function toPromptCV(cv: unknown): Record<string, unknown> {
+  if (!cv || typeof cv !== "object" || Array.isArray(cv)) return {}
+  const out: Record<string, unknown> = { ...(cv as Record<string, unknown>) }
+  for (const field of PROMPT_EXCLUDED_FIELDS) delete out[field]
+  return out
+}
+
 export function buildPrompt(args: {
   jobOfferText: string
   cvSnapshot: unknown
+  language: CVLanguage
 }) {
-  const yearsOfExperience = yearsSince(DEV_CAREER_START)
+  const languageName = LANGUAGE_NAMES[args.language]
+  const promptCV = toPromptCV(args.cvSnapshot)
+  const rawYears = promptCV.yearsOfExperience
+  const yearsOfExperience =
+    typeof rawYears === "number" && Number.isFinite(rawYears) && rawYears > 0
+      ? rawYears
+      : null
 
   return [
     {
       role: "system",
       content:
-        "You are an ATS optimization engine for a French CV. Output MUST be valid JSON only, matching the schema provided. No markdown, no comments. Never fabricate experience, companies, dates, metrics. Only rephrase existing content and prioritize keywords from the job offer. Hard skills have the highest ATS impact: prioritize exact hard-skill wording from the job offer whenever it is truthfully supported by the current CV, and favor the skills that appear most often or most explicitly in the job offer. Keep French.",
+        `You tailor a ${languageName} CV to a job offer so it scores as high as possible with ATS filters and recruiters, while staying true to the candidate's real background. ` +
+        `Write every text field in ${languageName}. ` +
+        "Be ambitious with wording: mirror the job offer's exact terms (job title, hard skills, responsibilities) wherever the CV gives real evidence for them. " +
+        "Evidence can come from anywhere in currentCV: skills.stack, skills.other, coreSkills, experience[].skills, experience[].description, education, about. " +
+        "Never invent employers, dates, diplomas, certifications, metrics, or skills with no evidence in currentCV. Reasonable synonyms and generalizations of real experience are fine (e.g. 'Vue.js' supports 'framework JavaScript moderne').",
     },
     {
       role: "user",
-      content: JSON.stringify(
-        {
-          schema: {
-            title: "string (optional)",
-            subtitle: "string (optional)",
-            about: "string (optional, max 300 characters including spaces)",
-            coreSkills:
-              "string[] (optional, max 12 items, hard-skill ATS keywords supported by currentCV and the job offer; use the exact wording from the job offer whenever it truthfully matches existing experience/skills)",
-            skillsPriority: "string[] (optional, ordered by ATS importance; prioritize hard skills repeated in the job offer, and prefer the job-offer spelling when it clearly maps to an existing technical skill in currentCV.skills.stack)",
-            otherSkillsPriority: "string[] (optional, ordered by ATS importance; prioritize hard skills repeated in the job offer, and prefer the job-offer spelling when it clearly maps to an existing skill in currentCV.skills.other)",
-            experienceTweaks:
-              "Array<{ place: string; addBullets?: string[] }> (optional, max 4 tweaks, addBullets: max 1 string each 2-160 chars)",
-          },
-          jobOfferText: args.jobOfferText,
-          currentCV: args.cvSnapshot,
-          constraints: {
-            titleStyle:
-              "Use common ATS job titles (e.g. 'Frontend React Developer', 'Backend Node.js Developer', 'Full Stack JavaScript Developer').",
-            subtitleStyle:
-              "Use dot separators ' · '. Keep it short, technical, and biased toward hard skills with the highest ATS impact. Prioritize technologies repeated in the job offer. When a supported skill appears in the job offer, prefer the exact job-offer spelling in the subtitle.",
-            aboutStyle:
-              "Write exactly 1 paragraph in French, maximum 300 characters including spaces (about 45 words); anything longer is cut at the last complete sentence. Maximize ATS impact with precise role keywords, strongest relevant stacks, business/domain context, and core responsibilities grounded in currentCV. Be concise, credible, and avoid filler.",
-            coreSkillsStyle:
-              "The CV has a visible 'Compétences clés' section near the top. This section should focus on hard skills because they have the highest ATS impact. Return only concise ATS-friendly hard-skill keywords or role keywords that are clearly relevant to the job offer and supported by currentCV. Prioritize the hard skills that appear most frequently or most explicitly in the job offer. Match the exact job-offer spelling whenever it is truthful and supported. Remove weakly related, generic, or soft-skill keywords even if they exist in the current CV. It is better to return fewer keywords than to keep irrelevant ones. Do not invent unsupported tools, certifications, seniority, or responsibilities.",
-            skillsStyle:
-              "The CV has a visible 'Compétences techniques' section. Reorder existing skills to make that section fit the job offer better. Rank skills by ATS relevance, with repeated hard skills from the job offer first. Prefer frameworks, backend, database, cloud, testing, and product skills explicitly required by the job. Do not invent new skills: every returned item must clearly map to an existing skill in currentCV.skills.stack/currentCV.skills.other, even if you use the exact job-offer spelling.",
-            experienceTweaksStyle:
-              "Use experienceTweaks sparingly. Prefer 0 tweaks. Add a bullet only when it clearly improves ATS relevance for an important hard-skill or responsibility requirement in the job offer that is already truthfully supported by currentCV, but not explicit enough in the current experience bullets. When helpful, mirror the exact job-offer wording for the relevant hard skill or responsibility. Never restate information already obvious elsewhere in the CV. Add at most 1 bullet per experience and target at most 4 experiences total.",
-            ...(yearsOfExperience != null && {
-              yearsOfExperienceConstraint: `CRITICAL: yearsOfExperience is ${yearsOfExperience}. In the about section, ALWAYS state exactly "${yearsOfExperience} ans" (or "${yearsOfExperience} années") for software development experience. Do NOT infer or modify years of experience. Use format: "Expérience professionnelle totale : X ans (dont ${yearsOfExperience} ans en développement logiciel)" when mentioning total experience. Never write any other number of years for development experience.`,
-            }),
-          },
+      content: JSON.stringify({
+        jobOfferText: args.jobOfferText,
+        currentCV: promptCV,
+        fields: {
+          title:
+            "Job title shown at the top. Prefer the job offer's own title when the candidate's experience supports it; otherwise a common ATS title close to it.",
+          subtitle:
+            "One short line of the most relevant hard skills, separated by ' · '. Put the skills the job offer stresses most first, using the offer's spelling.",
+          about: [
+            `One paragraph in ${languageName}, 300 characters maximum including spaces (about 45 words); anything longer is cut at the last complete sentence.`,
+            "Make it as strong as possible for this offer: role keywords, the most relevant stacks, business or domain context, and core responsibilities backed by currentCV. Concise, credible, no filler.",
+            yearsOfExperience != null
+              ? `Years of experience in software development: ${yearsOfExperience}. If you mention years of experience, use exactly this number.`
+              : "Do not state a number of years of experience.",
+          ].join(" "),
+          coreSkills:
+            "The 'key skills' section near the top: up to 12 short ATS keywords (hard skills or role keywords), most important for the offer first, using the offer's spelling when it matches the candidate's real experience. Leave out weakly related or soft-skill keywords.",
+          skillsPriority:
+            "Names of skills from currentCV.skills.stack, ordered by relevance to the offer (most relevant first). Only reorders that section; you may use the offer's spelling for a skill that clearly is the same thing.",
+          otherSkillsPriority:
+            "Same as skillsPriority, for currentCV.skills.other.",
+          experienceTweaks:
+            "Optional extra bullet points, at most 1 per experience and 4 in total, 160 characters maximum each. 'place' must be copied exactly from currentCV.experience[].place. Add one when it makes a requirement of the offer explicit that the experience genuinely covers but the current bullets do not show. Do not repeat what is already written.",
         },
-        null,
-        0,
-      ),
+      }),
     },
   ] as const
-}
-
-function isStringArray(
-  value: unknown,
-  options?: { max?: number; minLen?: number; maxLen?: number },
-): value is string[] {
-  if (!Array.isArray(value)) return false
-  if (options?.max != null && value.length > options.max) return false
-  return value.every((item) => {
-    if (typeof item !== "string") return false
-    if (options?.minLen != null && item.length < options.minLen) return false
-    if (options?.maxLen != null && item.length > options.maxLen) return false
-    return true
-  })
 }
 
 function sanitizeStringList(
@@ -283,6 +293,17 @@ function sanitizeStringList(
   return out
 }
 
+function sanitizeLine(value: unknown, minLen: number, maxLen: number): string | undefined {
+  if (typeof value !== "string") return undefined
+  const cleaned = value.replace(/\s+/g, " ").trim()
+  if (cleaned.length < minLen || cleaned.length > maxLen) return undefined
+  return cleaned
+}
+
+const MAX_EXPERIENCE_TWEAKS = 4
+
+// Every field is optional: an invalid field is dropped (with a warning) and the
+// rest of the patch is kept, so one bad value never fails the whole request.
 export function parseAndValidateCVPatch(input: unknown): CVPatch {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error("Patch must be an object")
@@ -292,102 +313,59 @@ export function parseAndValidateCVPatch(input: unknown): CVPatch {
   const out: CVPatch = {}
 
   if (patch.title !== undefined) {
-    if (typeof patch.title !== "string" || patch.title.length < 3 || patch.title.length > 80) {
-      throw new Error("Invalid patch.title")
-    }
-    out.title = patch.title
+    const title = sanitizeLine(patch.title, 3, 80)
+    if (title) out.title = title
+    else console.warn("⚠️ Skipping invalid patch.title")
   }
 
   if (patch.subtitle !== undefined) {
-    if (typeof patch.subtitle !== "string" || patch.subtitle.length < 3 || patch.subtitle.length > 120) {
-      throw new Error("Invalid patch.subtitle")
-    }
-    out.subtitle = patch.subtitle
+    const subtitle = sanitizeLine(patch.subtitle, 3, 120)
+    if (subtitle) out.subtitle = subtitle
+    else console.warn("⚠️ Skipping invalid patch.subtitle")
   }
 
   if (patch.about !== undefined) {
     const about = sanitizeAbout(patch.about)
-    if (!about) {
-      console.warn("⚠️ Skipping patch.about: empty, or too long to keep a complete sentence")
-    } else {
-      out.about = about
-    }
+    if (about) out.about = about
+    else console.warn("⚠️ Skipping patch.about: empty, or too long to keep a complete sentence")
   }
 
   if (patch.coreSkills !== undefined) {
-    const coreSkills = sanitizeStringList(patch.coreSkills, {
-      max: 12,
-      minLen: 2,
-      maxLen: 50,
-    })
-    if (coreSkills.length === 0) {
-      console.warn("⚠️ Skipping invalid patch.coreSkills")
-    } else {
-      out.coreSkills = coreSkills
-    }
+    const coreSkills = sanitizeStringList(patch.coreSkills, { max: 12, minLen: 2, maxLen: 50 })
+    if (coreSkills.length > 0) out.coreSkills = coreSkills
+    else console.warn("⚠️ Skipping invalid patch.coreSkills")
   }
 
   if (patch.skillsPriority !== undefined) {
-    if (!isStringArray(patch.skillsPriority, { max: 80, minLen: 2, maxLen: 60 })) {
-      throw new Error("Invalid patch.skillsPriority")
-    }
-    out.skillsPriority = patch.skillsPriority
+    const skillsPriority = sanitizeStringList(patch.skillsPriority, { max: 80, minLen: 2, maxLen: 60 })
+    if (skillsPriority.length > 0) out.skillsPriority = skillsPriority
+    else console.warn("⚠️ Skipping invalid patch.skillsPriority")
   }
 
   if (patch.otherSkillsPriority !== undefined) {
-    if (!isStringArray(patch.otherSkillsPriority, { max: 40, minLen: 2, maxLen: 60 })) {
-      throw new Error("Invalid patch.otherSkillsPriority")
-    }
-    out.otherSkillsPriority = patch.otherSkillsPriority
+    const otherSkillsPriority = sanitizeStringList(patch.otherSkillsPriority, { max: 40, minLen: 2, maxLen: 60 })
+    if (otherSkillsPriority.length > 0) out.otherSkillsPriority = otherSkillsPriority
+    else console.warn("⚠️ Skipping invalid patch.otherSkillsPriority")
   }
 
-  if (patch.experienceTweaks !== undefined && patch.experienceTweaks !== null) {
-    if (!Array.isArray(patch.experienceTweaks)) {
-      // LLM sometimes returns null/object; skip invalid experienceTweaks
-      console.warn(
-        "⚠️ Skipping invalid patch.experienceTweaks: expected array, got",
-        typeof patch.experienceTweaks,
-      )
-    } else {
-      const rawTweaks = patch.experienceTweaks.slice(0, 2)
-      if (patch.experienceTweaks.length > 2) {
-        console.warn(
-          `⚠️ Truncating patch.experienceTweaks from ${patch.experienceTweaks.length} to 2`,
-        )
-      }
+  if (Array.isArray(patch.experienceTweaks)) {
+    const tweaks: NonNullable<CVPatch["experienceTweaks"]> = []
+    for (const tweak of patch.experienceTweaks) {
+      if (tweaks.length >= MAX_EXPERIENCE_TWEAKS) break
+      if (!tweak || typeof tweak !== "object" || Array.isArray(tweak)) continue
 
-      const tweaks: NonNullable<CVPatch["experienceTweaks"]> = []
-      for (const tweak of rawTweaks) {
-        if (!tweak || typeof tweak !== "object" || Array.isArray(tweak)) {
-          throw new Error("Invalid experience tweak entry")
-        }
+      const item = tweak as Record<string, unknown>
+      const place = sanitizeLine(item.place, 1, 80)
+      if (!place) continue
 
-        const item = tweak as Record<string, unknown>
-        if (typeof item.place !== "string" || item.place.length < 1 || item.place.length > 80) {
-          throw new Error("Invalid experience tweak place")
-        }
+      const addBullets = sanitizeStringList(item.addBullets, { max: 1, minLen: 2, maxLen: 160 })
+      if (addBullets.length === 0) continue
 
-        const cleanTweak: NonNullable<CVPatch["experienceTweaks"]>[number] = {
-          place: item.place,
-        }
-
-        if (item.addBullets !== undefined && item.addBullets !== null) {
-          if (!Array.isArray(item.addBullets)) {
-            console.warn("⚠️ Skipping invalid addBullets: expected array")
-          } else {
-            const valid = item.addBullets
-              .filter((b): b is string => typeof b === "string")
-              .map((s) => s.trim())
-              .filter((s) => s.length >= 2 && s.length <= 160)
-              .slice(0, 1)
-            if (valid.length > 0) cleanTweak.addBullets = valid
-          }
-        }
-
-        tweaks.push(cleanTweak)
-      }
-      out.experienceTweaks = tweaks
+      tweaks.push({ place, addBullets })
     }
+    if (tweaks.length > 0) out.experienceTweaks = tweaks
+  } else if (patch.experienceTweaks != null) {
+    console.warn("⚠️ Skipping invalid patch.experienceTweaks: expected an array")
   }
 
   return out
@@ -507,4 +485,43 @@ export function applyCVPatch<T extends Record<string, any>>(
   }
 
   return out as T
+}
+
+/** Short, human-readable list of what a patch changes, for the UI. */
+export function describeCVPatch(
+  base: Record<string, any>,
+  patch: CVPatch,
+  language: CVLanguage,
+): string[] {
+  const fr = language === "fr"
+  const changes: string[] = []
+
+  if (patch.title && patch.title !== base.title) {
+    changes.push(fr ? `Titre : « ${patch.title} »` : `Title: "${patch.title}"`)
+  }
+  if (patch.subtitle && patch.subtitle !== base.subtitle) {
+    changes.push(fr ? "Sous-titre réécrit" : "Subtitle rewritten")
+  }
+  if (patch.about && patch.about !== base.about) {
+    changes.push(fr ? "Profil réécrit" : "Profile rewritten")
+  }
+  if (patch.coreSkills?.length) {
+    changes.push(
+      fr
+        ? `Compétences clés : ${patch.coreSkills.length} mots-clés`
+        : `Key skills: ${patch.coreSkills.length} keywords`,
+    )
+  }
+  if (patch.skillsPriority?.length || patch.otherSkillsPriority?.length) {
+    changes.push(fr ? "Compétences réordonnées" : "Skills reordered")
+  }
+
+  const experiences: any[] = Array.isArray(base.experience) ? base.experience : []
+  for (const tweak of patch.experienceTweaks ?? []) {
+    if (!tweak.addBullets?.length) continue
+    if (!experiences.some((exp) => exp?.place === tweak.place)) continue
+    changes.push(fr ? `Puce ajoutée : ${tweak.place}` : `Bullet added: ${tweak.place}`)
+  }
+
+  return changes
 }

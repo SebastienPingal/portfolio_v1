@@ -136,7 +136,7 @@ export const englishCV: CVData = {
       description: [
         "SaaS accounting production software from the Isagri group (document collection and OCR, AI-assisted bookkeeping, review, tax returns) for accounting firms and their clients.",
         "- Building the agricultural management and agricultural profits (BA) scope: accounting and tax features specific to farms, on a Vue.js / Node.js / AWS Lambda stack.",
-        "- Company AI ambassador: driving the adoption of generative AI tools across teams and sharing best practices."
+        "- AI ambassador for the whole Isagri group: driving the adoption of generative AI tools across teams and sharing best practices."
       ]
     },
     {

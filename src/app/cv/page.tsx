@@ -3,7 +3,7 @@ import React, { useState, useEffect } from "react"
 import { CVData } from "../../types/CV"
 import { PDFDocumentRenderer, PDFRenderer } from "@/components/PDFRenderer"
 import { Button } from "@/components/ui/button"
-import { Download, Loader2, Upload, Wand2 } from "lucide-react"
+import { Download, Loader2, RotateCcw, Upload, Wand2 } from "lucide-react"
 import { frenchCV as cvFr } from "../../../public/json/my-cv-fr"
 import { englishCV as cvEn } from "../../../public/json/my-cv-en"
 import { useSession } from "next-auth/react"
@@ -13,7 +13,7 @@ import { useLocale } from "next-intl"
 import TalkingLogo from "@/components/TalkingLogo"
 import { useTheme } from "next-themes"
 import { Textarea } from "@/components/ui/textarea"
-import { applyCVPatch, CVPatch } from "@/lib/cvPatch"
+import { applyCVPatch, CVPatch, describeCVPatch } from "@/lib/cvPatch"
 import { pdf } from "@react-pdf/renderer"
 import { saveAs } from "file-saver"
 
@@ -21,6 +21,10 @@ const CVPage: React.FC = () => {
   const { toast } = useToast()
   const locale = useLocale()
   const t = useTranslations("CVPage")
+  // baseCvData is the CV before any optimization (default or uploaded).
+  // Each optimization starts from it, so tailoring for one offer never
+  // carries over into the next one.
+  const [baseCvData, setBaseCvData] = useState<CVData>(locale === "en" ? cvEn : cvFr)
   const [cvData, setCvData] = useState<CVData>(locale === "en" ? cvEn : cvFr)
   const [pdfRenderKey, setPdfRenderKey] = useState(0)
   const [jobOfferText, setJobOfferText] = useState("")
@@ -253,6 +257,7 @@ const CVPage: React.FC = () => {
         throw new Error("Invalid CV file format")
       }
 
+      setBaseCvData(candidateData)
       setCvData(candidateData)
       setPdfRenderKey((prev) => prev + 1)
       toast({
@@ -289,7 +294,8 @@ const CVPage: React.FC = () => {
         },
         body: JSON.stringify({
           jobOfferText,
-          cvSnapshot: cvData,
+          cvSnapshot: baseCvData,
+          language: locale === "en" ? "en" : "fr",
         }),
       })
 
@@ -299,23 +305,30 @@ const CVPage: React.FC = () => {
       }
 
       const patch = payload?.patch as CVPatch
-      const nextData = applyCVPatch(cvData, patch)
+      const nextData = applyCVPatch(baseCvData, patch)
       setCvData(nextData)
       setPdfRenderKey((prev) => prev + 1)
 
+      const changes = describeCVPatch(baseCvData, patch, locale === "en" ? "en" : "fr")
       toast({
-        title: "Success",
-        description: "CV optimized for this job offer",
+        title: "CV optimized for this job offer",
+        description: changes.length > 0 ? changes.join(" · ") : "No changes suggested",
       })
     } catch (error) {
       console.error("❌ Error optimizing CV:", error)
       toast({
         variant: "destructive",
         title: "Failed to optimize CV",
+        description: error instanceof Error ? error.message : undefined,
       })
     } finally {
       setIsOptimizing(false)
     }
+  }
+
+  const handleResetCV = () => {
+    setCvData(baseCvData)
+    setPdfRenderKey((prev) => prev + 1)
   }
 
   const handleExportPDF = async (variant: "classic" | "ats" = "classic") => {
@@ -346,7 +359,9 @@ const CVPage: React.FC = () => {
   }
 
   useEffect(() => {
-    setCvData(locale === "en" ? cvEn : cvFr)
+    const localeCV = locale === "en" ? cvEn : cvFr
+    setBaseCvData(localeCV)
+    setCvData(localeCV)
     setPdfRenderKey((prev) => prev + 1)
   }, [locale])
 
@@ -389,6 +404,15 @@ const CVPage: React.FC = () => {
                   <Wand2 className="w-4 h-4 mr-2" />
                 )}
                 Optimize for Job Offer
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResetCV}
+                disabled={isOptimizing || cvData === baseCvData}
+              >
+                <RotateCcw className="w-4 h-4 mr-2" />
+                Reset CV
               </Button>
               <Button
                 variant="outline"
