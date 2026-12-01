@@ -24,8 +24,8 @@ export const monthsBetween = (start: string, end: string = currentMonth()) => {
   return (e.year - s.year) * 12 + (e.month - s.month) + 1
 }
 
-/** Whole years elapsed since `start` (e.g. years of experience). */
-export const yearsSince = (start: string) => Math.floor((monthsBetween(start) - 1) / 12)
+/** Years elapsed since `start`, rounded to the nearest year (e.g. 5.5 years -> 6). */
+export const yearsSince = (start: string) => Math.round((monthsBetween(start) - 1) / 12)
 
 const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1)
 
