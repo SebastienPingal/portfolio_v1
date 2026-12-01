@@ -152,27 +152,39 @@ function countWords(value: string): number {
     .length
 }
 
+const ABOUT_MAX_CHARS = 320
+const ABOUT_MAX_WORDS = 60
+const ABOUT_MIN_CHARS = 80
+
+function fitsAboutLimits(value: string): boolean {
+  return value.length <= ABOUT_MAX_CHARS && countWords(value) <= ABOUT_MAX_WORDS
+}
+
+// Returns the paragraph if it fits, otherwise the longest run of complete
+// sentences that fits. Never cuts mid-sentence: if no complete sentence fits,
+// returns undefined so the CV keeps its original "about".
 function sanitizeAbout(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined
 
   const singleParagraph = value.replace(/\s*\n+\s*/g, " ").replace(/\s+/g, " ").trim()
   if (singleParagraph.length < 8) return undefined
 
-  const limitedWords = singleParagraph
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 60)
-    .join(" ")
+  if (fitsAboutLimits(singleParagraph)) return singleParagraph
 
-  if (limitedWords.length <= 320) return limitedWords
+  // Sentence ends: . ! ? or … followed by a space or the end of the text
+  // (so "Node.js" or "Vue.js," are not treated as sentence ends).
+  const sentenceEnds = [...singleParagraph.matchAll(/[.!?…](?=\s|$)/g)]
+    .map((match) => (match.index ?? 0) + 1)
+    .reverse()
 
-  const trimmedToChars = limitedWords.slice(0, 320)
-  const lastSpaceIndex = trimmedToChars.lastIndexOf(" ")
-  const safeValue = (lastSpaceIndex > 0
-    ? trimmedToChars.slice(0, lastSpaceIndex)
-    : trimmedToChars).trim()
+  for (const end of sentenceEnds) {
+    const candidate = singleParagraph.slice(0, end).trim()
+    if (candidate.length >= ABOUT_MIN_CHARS && fitsAboutLimits(candidate)) {
+      return candidate
+    }
+  }
 
-  return safeValue.length >= 8 ? safeValue : undefined
+  return undefined
 }
 
 export function buildPrompt(args: {
@@ -194,7 +206,7 @@ export function buildPrompt(args: {
           schema: {
             title: "string (optional)",
             subtitle: "string (optional)",
-            about: "string (optional, max 60 words)",
+            about: "string (optional, max 300 characters including spaces)",
             coreSkills:
               "string[] (optional, max 12 items, hard-skill ATS keywords supported by currentCV and the job offer; use the exact wording from the job offer whenever it truthfully matches existing experience/skills)",
             skillsPriority: "string[] (optional, ordered by ATS importance; prioritize hard skills repeated in the job offer, and prefer the job-offer spelling when it clearly maps to an existing technical skill in currentCV.skills.stack)",
@@ -210,7 +222,7 @@ export function buildPrompt(args: {
             subtitleStyle:
               "Use dot separators ' · '. Keep it short, technical, and biased toward hard skills with the highest ATS impact. Prioritize technologies repeated in the job offer. When a supported skill appears in the job offer, prefer the exact job-offer spelling in the subtitle.",
             aboutStyle:
-              "Write exactly 1 paragraph in French, maximum 60 words. Maximize ATS impact with precise role keywords, strongest relevant stacks, business/domain context, and core responsibilities grounded in currentCV. Be concise, credible, and avoid filler.",
+              "Write exactly 1 paragraph in French, maximum 300 characters including spaces (about 45 words); anything longer is cut at the last complete sentence. Maximize ATS impact with precise role keywords, strongest relevant stacks, business/domain context, and core responsibilities grounded in currentCV. Be concise, credible, and avoid filler.",
             coreSkillsStyle:
               "The CV has a visible 'Compétences clés' section near the top. This section should focus on hard skills because they have the highest ATS impact. Return only concise ATS-friendly hard-skill keywords or role keywords that are clearly relevant to the job offer and supported by currentCV. Prioritize the hard skills that appear most frequently or most explicitly in the job offer. Match the exact job-offer spelling whenever it is truthful and supported. Remove weakly related, generic, or soft-skill keywords even if they exist in the current CV. It is better to return fewer keywords than to keep irrelevant ones. Do not invent unsupported tools, certifications, seniority, or responsibilities.",
             skillsStyle:
@@ -296,13 +308,9 @@ export function parseAndValidateCVPatch(input: unknown): CVPatch {
   if (patch.about !== undefined) {
     const about = sanitizeAbout(patch.about)
     if (!about) {
-      console.warn("⚠️ Skipping invalid patch.about")
+      console.warn("⚠️ Skipping patch.about: empty, or too long to keep a complete sentence")
     } else {
-      if (countWords(about) > 60 || about.length > 320) {
-        console.warn("⚠️ Skipping invalid patch.about after sanitization")
-      } else {
-        out.about = about
-      }
+      out.about = about
     }
   }
 
