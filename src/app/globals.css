@@ -722,3 +722,196 @@
   border-color: rgb(255 255 255 / 0.8);
   box-shadow: 0 0 10px rgb(200 220 255 / 0.35);
 }
+
+/* ──────────────────────────────────────────────────────────────────────────
+   🌅 Synthwave palette. A violet night (or a pale dusk) with two neon accents
+   only, magenta and cyan, like the sun and the sea lines of the background.
+   Titles are 80s chrome lettering: Orbitron slanted, a cyan sky over a sharp
+   horizon line and a magenta reflection, repeated on every line of text.
+   Reuses the inert marker classes (aqua-gel, aqua-pill, aqua-nav-*, aqua-orb).
+   ────────────────────────────────────────────────────────────────────────── */
+:root[data-palette="synthwave"] {
+  --background: 285 70% 95%;
+  --foreground: 272 60% 12%;
+  --card: 285 55% 93%;
+  --card-foreground: 272 60% 12%;
+  --popover: 285 70% 98%;
+  --popover-foreground: 272 60% 12%;
+  --primary: 313 100% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 285 45% 89%;
+  --secondary-foreground: 272 60% 14%;
+  --muted: 285 40% 89%;
+  --muted-foreground: 272 22% 36%;
+  --accent: 285 45% 86%;
+  --accent-foreground: 272 60% 14%;
+  --border: 285 35% 80%;
+  --input: 285 40% 89%;
+  --ring: 193 100% 38%;
+  --synth-magenta: #d4009e;
+  --synth-cyan: #0097c4;
+  /* stops tuned to Orbitron at line-height 1.15: caps from 20 % to the baseline at 83 %,
+     the horizon halfway down the lowercase */
+  --synth-title: linear-gradient(180deg, #0a6a9a 18%, #00a8d6 38%, #004a7a 55.5%, #1a0033 56.5% 57.5%, #c2189b 59%, #6a1078 84%);
+}
+
+:root.dark[data-palette="synthwave"] {
+  --background: 265 75% 4%;
+  --foreground: 285 60% 95%;
+  --card: 268 55% 9%;
+  --card-foreground: 285 60% 95%;
+  --popover: 268 60% 7%;
+  --popover-foreground: 285 60% 95%;
+  --primary: 312 100% 58%;
+  --primary-foreground: 268 80% 6%;
+  --secondary: 268 45% 15%;
+  --secondary-foreground: 285 60% 95%;
+  --muted: 268 40% 13%;
+  --muted-foreground: 280 25% 70%;
+  --accent: 268 45% 18%;
+  --accent-foreground: 285 60% 95%;
+  --border: 275 45% 22%;
+  --input: 268 45% 14%;
+  --ring: 185 100% 50%;
+  --synth-magenta: #ff2bd6;
+  --synth-cyan: #00f0ff;
+  --synth-title: linear-gradient(180deg, #f2feff 18%, #7ff3ff 36%, #00b8e6 55.5%, #12002a 56.5% 57.5%, #ff2bd6 59%, #ffc6f2 84%);
+}
+
+/* Titles: chrome lettering, one gradient tile per line of text (1lh). Only real titles
+   (h1, the big section h2s): small headings stay plain, the horizon would muddy them. */
+:root[data-palette="synthwave"] :is(h1, h2.text-5xl) {
+  font-family: var(--font-synthwave), system-ui, sans-serif;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  /* room for the slant's overhang, or the gradient (clipped to the box) cuts it off */
+  padding: 0.06em 0.14em 0.1em 0.04em;
+  margin-inline: -0.04em -0.14em;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  background-image: var(--synth-title);
+  background-origin: content-box;
+  background-size: 100% 1lh;
+  background-repeat: repeat-y;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+/* Orbitron runs wide: the big section titles get a touch smaller */
+:root[data-palette="synthwave"] :is(h1, h2).text-5xl {
+  font-size: clamp(2rem, 5.2vw, 3.75rem);
+}
+
+/* Glass panels: violet smoked glass with a magenta / cyan hairline on top */
+:root[data-palette="synthwave"] .glassPanel {
+  background-image:
+    linear-gradient(90deg, transparent 8%, var(--synth-magenta), var(--synth-cyan), transparent 92%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.55) 0%, rgb(255 255 255 / 0.3) 100%);
+  background-size: 100% 1px, 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow:
+    inset 0 0 0 1px rgb(120 20 140 / 0.1),
+    0 14px 34px -18px rgb(90 10 110 / 0.4);
+}
+
+:root.dark[data-palette="synthwave"] .glassPanel {
+  background-image:
+    linear-gradient(90deg, transparent 8%, var(--synth-magenta), var(--synth-cyan), transparent 92%),
+    linear-gradient(180deg, rgb(40 10 70 / 0.55) 0%, rgb(15 4 30 / 0.45) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 43 214 / 0.14),
+    0 18px 40px -20px rgb(0 0 0 / 0.9);
+}
+
+/* Pills (buttons, badges, active nav item). Primary: solid neon magenta.
+   Secondary: plain surface ringed in cyan. */
+:root[data-palette="synthwave"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) {
+  color: hsl(var(--primary-foreground));
+  text-shadow: none;
+  background-color: hsl(var(--primary));
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.18) 0%, rgb(255 255 255 / 0) 55%);
+  box-shadow: 0 6px 16px -8px rgb(160 0 120 / 0.6);
+  transition: filter 0.2s ease, box-shadow 0.2s ease;
+}
+
+:root.dark[data-palette="synthwave"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    0 0 18px -4px rgb(255 43 214 / 0.6);
+}
+
+/* (doubled class so it outranks the dark primary rule above) */
+:root[data-palette="synthwave"] :is(.aqua-gel, .aqua-pill):is(.aqua-gel-secondary, .aqua-pill-secondary) {
+  color: hsl(var(--foreground));
+  background-color: hsl(var(--background) / 0.6);
+  background-image: none;
+  border: 1.5px solid var(--synth-cyan);
+  box-shadow: 0 6px 16px -10px rgb(0 120 160 / 0.4);
+}
+
+:root.dark[data-palette="synthwave"] :is(.aqua-gel-secondary, .aqua-pill-secondary) {
+  box-shadow: 0 0 16px -6px rgb(0 240 255 / 0.5);
+}
+
+:root[data-palette="synthwave"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) :is(a, svg) {
+  color: inherit;
+}
+
+:root[data-palette="synthwave"] :is(.aqua-gel, .aqua-nav-active):not(.rounded-none) {
+  border-radius: 9999px;
+}
+
+:root[data-palette="synthwave"] .aqua-gel:hover {
+  filter: brightness(1.1) saturate(1.15);
+}
+
+/* Sidebar hover: faint violet glass */
+:root[data-palette="synthwave"] .aqua-nav-item {
+  border-radius: 9999px;
+}
+
+:root[data-palette="synthwave"] .aqua-nav-item:not(.aqua-nav-active):not(.aqua-nav-heading):hover {
+  color: hsl(var(--foreground));
+  background-color: rgb(120 20 140 / 0.08);
+  background-image: none;
+  box-shadow: inset 0 0 0 1px rgb(120 20 140 / 0.1);
+}
+
+:root.dark[data-palette="synthwave"] .aqua-nav-item:not(.aqua-nav-active):not(.aqua-nav-heading):hover {
+  background-color: rgb(255 43 214 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(255 43 214 / 0.2);
+}
+
+:root[data-palette="synthwave"] .aqua-nav-item.aqua-nav-heading:hover {
+  color: inherit;
+  background-color: transparent;
+}
+
+/* Avatar: magenta ring, cyan offset halo, like the titles' two tones */
+:root[data-palette="synthwave"] .aqua-orb {
+  border-color: var(--synth-magenta);
+  box-shadow:
+    4px 4px 0 0 var(--synth-cyan),
+    0 14px 34px -14px rgb(90 10 110 / 0.5);
+}
+
+:root.dark[data-palette="synthwave"] .aqua-orb {
+  box-shadow:
+    4px 4px 0 0 var(--synth-cyan),
+    0 0 36px -10px rgb(255 43 214 / 0.6);
+}
+
+/* Timeline dots: tiny suns, cyan over magenta */
+:root[data-palette="synthwave"] .aqua-bead {
+  background-color: var(--synth-magenta);
+  background-image: linear-gradient(180deg, var(--synth-cyan) 0%, var(--synth-magenta) 100%);
+  border-color: hsl(var(--background));
+  box-shadow: 0 0 0 1px var(--synth-magenta);
+}
+
+:root.dark[data-palette="synthwave"] .aqua-bead {
+  box-shadow: 0 0 0 1px var(--synth-magenta), 0 0 10px rgb(255 43 214 / 0.5);
+}

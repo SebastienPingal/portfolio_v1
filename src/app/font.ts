@@ -1,5 +1,5 @@
 import localFont from 'next/font/local'
-import { Nunito } from 'next/font/google'
+import { Nunito, Orbitron } from 'next/font/google'
 
 export const cereal = localFont({
   src: [
@@ -42,6 +42,15 @@ export const aquaRounded = Nunito({
   subsets: ['latin'],
   weight: ['700', '800', '900'],
   variable: '--font-aqua',
+  display: 'swap',
+  preload: false,
+})
+
+// 🌅 Wide futuristic face for the Synthwave chrome titles (loaded on demand)
+export const synthwaveDisplay = Orbitron({
+  subsets: ['latin'],
+  weight: ['900'],
+  variable: '--font-synthwave',
   display: 'swap',
   preload: false,
 })

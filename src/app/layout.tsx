@@ -6,7 +6,7 @@ import { headers } from 'next/headers'
 
 // Local styles and fonts
 import "./globals.css"
-import { cereal, aquaRounded } from './font'
+import { cereal, aquaRounded, synthwaveDisplay } from './font'
 
 // Local providers
 import SessionProvider from "./SessionProvider"
@@ -75,7 +75,7 @@ export default async function RootLayout({
 
   return (
     <html lang={locale} data-palette={DEFAULT_PALETTE} data-aqua-fx={DEFAULT_AQUA_FX_ATTR} suppressHydrationWarning>
-      <body className={`${cereal.className} ${aquaRounded.variable}`}>
+      <body className={`${cereal.className} ${aquaRounded.variable} ${synthwaveDisplay.variable}`}>
         <script dangerouslySetInnerHTML={{ __html: `${paletteInitScript};${aquaEffectsInitScript}` }} />
         <Script defer src="https://cloud.umami.is/script.js" data-website-id="93d15f75-6182-4d42-9109-5b7d91dddd52"></Script>
 
