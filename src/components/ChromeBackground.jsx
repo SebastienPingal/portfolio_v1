@@ -54,6 +54,9 @@ const ChromeBackground = ({ className = '' }) => {
       ref={canvasRef}
       aria-hidden="true"
       className={`h-full w-full overflow-hidden fixed pointer-events-none ${className}`}
+      // 100lvh: sized for the viewport with the mobile toolbars hidden, so it stays put
+      // while they slide (browsers without lvh keep h-full)
+      style={{ height: '100lvh' }}
     />
   )
 }

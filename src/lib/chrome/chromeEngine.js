@@ -505,6 +505,12 @@ export function startChromeEngine(canvas, options = {}) {
   // ── Fluid state (css px, y down) ──
   let w = 0
   let h = 0
+  // Size of the canvas box in CSS px. The canvas is 100lvh tall (the viewport with the
+  // mobile toolbars hidden), so it does not change when they slide in and out.
+  const viewport = () => ({
+    vw: canvas.clientWidth || window.innerWidth,
+    vh: canvas.clientHeight || window.innerHeight,
+  })
   let H = 1
   let n = 0
   let x, y, vx, vy, px, py, hx, hy, rest, cellOf, cellStart, sorted, posData
@@ -513,8 +519,9 @@ export function startChromeEngine(canvas, options = {}) {
   let M = 0 // off-screen margin, px
 
   const build = () => {
-    w = window.innerWidth
-    h = window.innerHeight
+    const { vw, vh } = viewport()
+    w = vw
+    h = vh
     // Big screens: widen the particles rather than multiply them
     H = H_SCALE * h
     const lay = () => {
@@ -741,16 +748,24 @@ export function startChromeEngine(canvas, options = {}) {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
+  let sized = false
+  /** Returns false when nothing changed (resizing the canvas would clear it) */
   const resize = () => {
+    const { vw, vh } = viewport()
+    const scale = Math.min(window.devicePixelRatio || 1, 1.5) * resolutionScale
+    const cw = Math.max(1, Math.floor(vw * scale))
+    const ch = Math.max(1, Math.floor(vh * scale))
+    if (sized && cw === canvas.width && ch === canvas.height) return false
+    sized = true
     const prevW = w
     const prevH = h
-    const scale = Math.min(window.devicePixelRatio || 1, 1.5) * resolutionScale
-    canvas.width = Math.max(1, Math.floor(window.innerWidth * scale))
-    canvas.height = Math.max(1, Math.floor(window.innerHeight * scale))
+    canvas.width = cw
+    canvas.height = ch
     allocateField()
-    // Lay the ink out again on a real layout change; mobile toolbars only nudge the height
-    if (window.innerWidth !== prevW || Math.abs(window.innerHeight - prevH) > prevH * 0.15) build()
-    else h = window.innerHeight
+    // Lay the ink out again on a real layout change; a small height change only nudges it
+    if (vw !== prevW || Math.abs(vh - prevH) > prevH * 0.15) build()
+    else h = vh
+    return true
   }
 
   const onPointerMove = (e) => {
@@ -798,8 +813,7 @@ export function startChromeEngine(canvas, options = {}) {
   observer.observe(root, { attributes: true, attributeFilter: ['class'] })
 
   const onResize = () => {
-    resize()
-    if (reduceMotion) draw(startT)
+    if (resize() && reduceMotion) draw(startT)
   }
   window.addEventListener('resize', onResize)
   resize()

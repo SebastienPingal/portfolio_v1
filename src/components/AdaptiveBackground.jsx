@@ -12,6 +12,10 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
   const [backgroundType, setBackgroundType] = useState(defaultType)
   const { palette } = usePalette()
   const { isOn } = useAquaEffects()
+  // Server render and hydration only know the default palette: wait for the stored one
+  // (read in the same commit) so the default background is not booted then thrown away
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
 
   // 🎯 Keyboard shortcut to switch background types
   useEffect(() => {
@@ -25,6 +29,8 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
+
+  if (!mounted) return null
 
   // 💿 Y2K chrome palette: liquid metal shader background
   if (palette === 'chrome') return <ChromeBackground className={className} />

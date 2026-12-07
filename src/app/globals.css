@@ -778,6 +778,26 @@
   --synth-title: linear-gradient(180deg, #f2feff 18%, #7ff3ff 36%, #00b8e6 55.5%, #12002a 56.5% 57.5%, #ff2bd6 59%, #ffc6f2 84%);
 }
 
+/* Still poster of the background scene (rendered by the engine itself), on screen from
+   the very first paint, before React and WebGL are up; the live canvas fades in over it.
+   Scaled by height and centred, like the scene; 100lvh like the canvas. */
+:root[data-palette="synthwave"] body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100vh;
+  height: 100lvh;
+  z-index: -20;
+  pointer-events: none;
+  background: #ead6f6 url('/img/synthwave/poster-light.webp') 50% 0 / auto 100% no-repeat;
+}
+
+:root.dark[data-palette="synthwave"] body::before {
+  background: #0a0218 url('/img/synthwave/poster-dark.webp') 50% 0 / auto 100% no-repeat;
+}
+
 /* Titles: chrome lettering, one gradient tile per line of text (1lh). Only real titles
    (h1, the big section h2s): small headings stay plain, the horizon would muddy them. */
 :root[data-palette="synthwave"] :is(h1, h2.text-5xl) {

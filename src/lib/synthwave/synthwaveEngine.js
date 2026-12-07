@@ -193,6 +193,7 @@ uniform sampler2D u_scene;
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_dark;
+uniform float u_effects;
 
 // Integer hash (no row / column structure, unlike the usual fract-sin tricks)
 float hash(uvec3 v) {
@@ -206,7 +207,7 @@ float hash(uvec3 v) {
 void main() {
   // Chromatic aberration, nil at the centre, ~2 px at the corners
   vec2 c = v_uv - 0.5;
-  vec2 off = c * dot(c, c) * 0.006;
+  vec2 off = c * dot(c, c) * 0.006 * u_effects;
   vec3 col;
   col.r = texture(u_scene, v_uv + off).r;
   col.g = texture(u_scene, v_uv).g;
@@ -214,7 +215,7 @@ void main() {
   // VHS grain, re-rolled 24 times a second
   float frame = floor(u_time * 24.0);
   float g = hash(uvec3(uvec2(gl_FragCoord.xy), uint(frame))) - 0.5;
-  col += g * mix(0.035, 0.05, u_dark);
+  col += g * mix(0.035, 0.05, u_dark) * u_effects;
   outColor = vec4(col, 1.0);
 }`
 
@@ -346,11 +347,13 @@ export function screenToWater(px, py, w, h) {
 
 /**
  * Starts the background on `canvas`. Throws if WebGL2 is unavailable.
+ * `effects: false` drops the grain and the aberration (used to render the poster).
+ * `onFirstFrame` is called once the first frame is on screen.
  * @param {HTMLCanvasElement} canvas
- * @param {{ reduceMotion?: boolean, resolutionScale?: number }} [options]
+ * @param {{ reduceMotion?: boolean, resolutionScale?: number, effects?: boolean, onFirstFrame?: () => void }} [options]
  */
 export function startSynthwaveEngine(canvas, options = {}) {
-  const { reduceMotion = false, resolutionScale = 1 } = options
+  const { reduceMotion = false, resolutionScale = 1, effects = true, onFirstFrame } = options
   const root = document.documentElement
   const isDark = () => root.classList.contains('dark')
 
@@ -363,7 +366,7 @@ export function startSynthwaveEngine(canvas, options = {}) {
     ['u_height', 'u_domain', 'u_res', 'u_time', 'u_dark', 'u_cell', 'u_px'].map((k) => [k, gl.getUniformLocation(scene, k)]),
   )
   const pu = Object.fromEntries(
-    ['u_scene', 'u_res', 'u_time', 'u_dark'].map((k) => [k, gl.getUniformLocation(post, k)]),
+    ['u_scene', 'u_res', 'u_time', 'u_dark', 'u_effects'].map((k) => [k, gl.getUniformLocation(post, k)]),
   )
 
   const triangle = gl.createBuffer()
@@ -392,6 +395,8 @@ export function startSynthwaveEngine(canvas, options = {}) {
   let h = 0
   let dark = isDark() ? 1 : 0
   const pointer = { x: 0, y: 0, active: false, lastX: 0, lastY: 0 }
+  let firstFrame = true
+  let sized = false
 
   const ripple = (px, py) => {
     const at = screenToWater(px, py, w, h)
@@ -440,16 +445,32 @@ export function startSynthwaveEngine(canvas, options = {}) {
     gl.uniform2f(pu.u_res, canvas.width, canvas.height)
     gl.uniform1f(pu.u_time, t)
     gl.uniform1f(pu.u_dark, dark)
+    gl.uniform1f(pu.u_effects, effects ? 1 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (firstFrame) {
+      firstFrame = false
+      onFirstFrame?.()
+    }
   }
 
+  /**
+   * Sizes from the canvas box (CSS px). The canvas is 100lvh tall (the viewport with the
+   * mobile toolbars hidden), so their sliding changes nothing; and since resizing a canvas
+   * clears it, nothing is touched when the size is the same. Returns whether it changed.
+   */
   const resize = () => {
-    const prevAspect = w / h
-    w = window.innerWidth
-    h = window.innerHeight
+    const vw = canvas.clientWidth || window.innerWidth
+    const vh = canvas.clientHeight || window.innerHeight
     const scale = Math.min(window.devicePixelRatio || 1, 1.5) * resolutionScale
-    canvas.width = Math.max(1, Math.floor(w * scale))
-    canvas.height = Math.max(1, Math.floor(h * scale))
+    const cw = Math.max(1, Math.floor(vw * scale))
+    const ch = Math.max(1, Math.floor(vh * scale))
+    if (sized && cw === canvas.width && ch === canvas.height) return false
+    sized = true
+    const prevAspect = w / h
+    w = vw
+    h = vh
+    canvas.width = cw
+    canvas.height = ch
     gl.bindTexture(gl.TEXTURE_2D, sceneTex)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -457,6 +478,7 @@ export function startSynthwaveEngine(canvas, options = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     // New water on a real layout change; mobile toolbars only nudge the height
     if (!water || Math.abs(w / h - prevAspect) > prevAspect * 0.15) water = createWater(w / h)
+    return true
   }
 
   const onPointerMove = (e) => {
@@ -509,8 +531,7 @@ export function startSynthwaveEngine(canvas, options = {}) {
   observer.observe(root, { attributes: true, attributeFilter: ['class'] })
 
   const onResize = () => {
-    resize()
-    if (reduceMotion) draw(startT)
+    if (resize() && reduceMotion) draw(startT)
   }
   window.addEventListener('resize', onResize)
   resize()
