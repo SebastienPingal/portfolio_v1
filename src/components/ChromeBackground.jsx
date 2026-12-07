@@ -6,8 +6,8 @@ import { useEffect, useRef } from 'react'
 // only when this theme is shown. Falls back to a static gradient on failure.
 
 const FALLBACK = {
-  light: 'linear-gradient(160deg, #eef0f6 0%, #c9cfdf 55%, #b4bbd0 100%)',
-  dark: 'linear-gradient(160deg, #121029 0%, #07070f 60%, #040409 100%)',
+  light: 'radial-gradient(circle at 50% 45%, #f6f6f8 0%, #e9e9ee 60%, #dcdde3 100%)',
+  dark: 'radial-gradient(circle at 50% 45%, #0c0c0f 0%, #060608 60%, #020203 100%)',
 }
 
 const ChromeBackground = ({ className = '' }) => {

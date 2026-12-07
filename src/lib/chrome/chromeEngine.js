@@ -8,18 +8,25 @@
 // cohesion, and the pointer (hover = slight pull, held button = magnet that springs
 // to the pointer and matches its velocity, so the drop sticks to the mouse).
 //
+// Melty shapes: each blob also carries two lobes (a bulb on a neck) that slowly
+// circle it at a breathing distance, so at rest the drops read as Y2K "melty
+// chrome" shapes rather than spheres. Under the magnet they are drawn back in.
+//
 // Rendering: one full-screen WebGL fragment shader (no 3D library):
-//   - real 3D spheres (stretched along their velocity) fused by a smooth union, so a
-//     lone blob is an exact sphere and gathered blobs become one round drop
+//   - real 3D spheres, tapered capsules (tails, necks) fused by a smooth union
 //   - the silhouette costs one distance evaluation per pixel; inside it the surface
 //     height is found by bisection (the distance is monotonic in z) → exact normals
-//   - normals reflect a fake studio (sky, hard horizon, softboxes) + holographic tint
-//   - prismatic four-point Y2K sparkles and glints on the chrome
+//   - liquid-chrome look as in the usual raymarched liquid-metal demos: a contrasted,
+//     slowly turning photo studio (razor horizon over a dark band, strip lights, dark
+//     back wall for black contours), Fresnel rim, and a per-channel reflection split
+//     for the oily holographic fringe
+//   - prismatic four-point Y2K sparkles on a plain white / black studio background
 //
 // Usage: const chrome = startChromeEngine(canvas, Matter); … chrome.destroy()
 
 export const N = 7
-export const TRAIL_SCALE = [0.8, 0.66, 0.53, 0.41, 0.3, 0.2] // tail radius / blob radius, head → tip
+export const TRAIL_SCALE = [0.78, 0.62, 0.47, 0.33, 0.2] // tail radius / blob radius, head → tip
+export const LOBES = 2
 const T = N * TRAIL_SCALE.length
 
 const SMOOTH = 0.019            // smooth-union radius (uv): how far apart blobs start to bridge
@@ -45,6 +52,10 @@ const TRAIL_MASS = 0.05         // each tail node's mass / its blob's: heavy, la
 const TRAIL_STIFFNESS = 0.03
 const TRAIL_DAMPING = 0.08
 const TRAIL_AIR = 0.06
+const LOBE_SCALE = [0.56, 0.4]  // lobe radius / blob radius
+const LOBE_REACH = [1.1, 2.2] // lobe distance from its blob's centre, × blob radius (breathes in this range)
+const LOBE_SPRING = 14          // 1/s²: lobe towards its moving target around the blob
+const LOBE_MATCH = 5            // 1/s: lobe velocity towards its blob's (no sloshing forever)
 
 export const blobRadiusUv = (i) => 0.06 + 0.025 * Math.sin(i * 3.1 + 1.0)
 
@@ -63,78 +74,111 @@ precision highp float;
 #define N ${N}
 #define T ${T}
 #define K ${TRAIL_SCALE.length}
+#define L ${LOBES}
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_dark;
-uniform vec4 u_blobs[N];   // x, y, r, stretch   (uv: height = 1, y up)
-uniform vec2 u_dir[N];     // unit direction of motion
-uniform vec3 u_trail[T];   // x, y, r   (K nodes per blob, head → tip)
-uniform float u_smooth;    // smooth-union radius
+uniform vec4 u_blobs[N];     // x, y, r, stretch   (uv: height = 1, y up)
+uniform vec2 u_dir[N];       // unit direction of motion
+uniform vec3 u_trail[T];     // x, y, r   (K nodes per blob, head → tip)
+uniform vec3 u_lobes[N * L]; // x, y, r
+uniform float u_reach[N];    // radius around each blob centre that holds its tail and lobes
+uniform float u_smooth;      // smooth-union radius
 
 const float PI = 3.14159265;
 #define SK u_smooth
-const float ZMAX = 0.22;   // above every possible surface point
+const float ZMAX = 0.24;   // above every possible surface point
+const float NECK = 0.45;   // neck radius where a lobe leaves its blob, × blob radius
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 mat2 rot(float a) { float c = cos(a); float s = sin(a); return mat2(c, -s, s, c); }
 
-// Smooth union (log-sum-exp) of all spheres: d = -SK * log(sum exp(-d_i / SK)).
-// Each blob is an ellipsoid stretched by s along its motion and squeezed across it.
+// Smooth union (log-sum-exp): d = -SK * log(sum exp(-d_i / SK)); far terms are skipped
+void addTerm(float d, vec3 gdir, inout float sum, inout vec3 gsum, bool wantGrad) {
+  if (d > 10.0 * SK) return;
+  float w = exp(-d / SK);
+  sum += w;
+  if (wantGrad) gsum += w * gdir;
+}
+
+// Ellipsoid stretched by s along its motion and squeezed across it
 void addSphere(vec3 p, vec2 c, float r, vec2 dir, float s, inout float sum, inout vec3 gsum, bool wantGrad) {
   vec2 d = p.xy - c;
   vec2 perp = vec2(-dir.y, dir.x);
   vec3 l = vec3(dot(d, dir) / s, dot(d, perp) * s, p.z);
   float len = length(l);
-  float w = exp((r - len) / SK);
-  sum += w;
-  if (wantGrad) {
-    vec3 u = l / max(len, 1e-6);
-    gsum += w * vec3(dir * (u.x / s) + perp * (u.y * s), u.z);
-  }
+  vec3 u = l / max(len, 1e-6);
+  addTerm(len - r, vec3(dir * (u.x / s) + perp * (u.y * s), u.z), sum, gsum, wantGrad);
 }
 
-// Tapered capsule lying in the z = 0 plane: one segment of a liquid tail
+// Tapered capsule lying in the z = 0 plane: tail segments and lobe necks
 void addCone(vec3 p, vec2 a, float ra, vec2 b, float rb, inout float sum, inout vec3 gsum, bool wantGrad) {
   vec2 ba = b - a;
   float h = clamp(dot(p.xy - a, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
   vec3 q = vec3(p.xy - a - ba * h, p.z);
   float len = length(q);
-  float w = exp((mix(ra, rb, h) - len) / SK);
-  sum += w;
-  if (wantGrad) gsum += w * q / max(len, 1e-6);
+  addTerm(len - mix(ra, rb, h), q / max(len, 1e-6), sum, gsum, wantGrad);
 }
 
 float scene(vec3 p, bool wantGrad, out vec3 grad) {
   float sum = 0.0;
   vec3 gsum = vec3(0.0);
   for (int i = 0; i < N; i++) {
-    addSphere(p, u_blobs[i].xy, u_blobs[i].z, u_dir[i], u_blobs[i].w, sum, gsum, wantGrad);
-    vec3 prev = vec3(u_blobs[i].xy, u_trail[i * K].z);
+    vec4 b = u_blobs[i];
+    // Skip a whole blob (body, tail, lobes) when this point is clearly out of its reach
+    if (length(p.xy - b.xy) - u_reach[i] > 10.0 * SK) continue;
+    addSphere(p, b.xy, b.z, u_dir[i], b.w, sum, gsum, wantGrad);
+    vec3 prev = vec3(b.xy, u_trail[i * K].z);
     for (int k = 0; k < K; k++) {
       vec3 node = u_trail[i * K + k];
       addCone(p, prev.xy, prev.z, node.xy, node.z, sum, gsum, wantGrad);
       prev = node;
+    }
+    for (int j = 0; j < L; j++) {
+      vec3 lobe = u_lobes[i * L + j];
+      addCone(p, b.xy, b.z * NECK, lobe.xy, lobe.z * 0.55, sum, gsum, wantGrad);
+      addSphere(p, lobe.xy, lobe.z, vec2(1.0, 0.0), 1.0, sum, gsum, wantGrad);
     }
   }
   grad = gsum / max(sum, 1e-30);
   return -SK * log(max(sum, 1e-30));
 }
 
-vec3 env(vec3 r, float dark) {
-  // Horizon sits a bit below the ball's centre, like a real chrome sphere photo
-  float y = r.y + 0.22;
-  vec3 skyL = mix(vec3(0.78, 0.83, 0.95), vec3(1.0), smoothstep(0.05, 0.7, y));
-  vec3 groundL = mix(vec3(0.24, 0.23, 0.3), vec3(0.62, 0.58, 0.68), smoothstep(-0.05, -0.75, y));
-  vec3 skyD = mix(vec3(0.08, 0.12, 0.3), vec3(0.72, 0.88, 1.0), smoothstep(0.1, 0.85, y));
-  vec3 groundD = mix(vec3(0.1, 0.06, 0.2), vec3(0.36, 0.16, 0.48), smoothstep(-0.05, -0.8, y));
-  vec3 col = mix(mix(groundL, groundD, dark), mix(skyL, skyD, dark), smoothstep(-0.02, 0.02, y));
-  col += (1.0 - smoothstep(0.0, 0.06, abs(y - 0.03))) * mix(0.25, 0.5, dark) * mix(vec3(1.0), vec3(0.4, 0.95, 1.0), dark);
-  float box1 = 1.0 - smoothstep(0.0, 0.08, max(abs(r.x + 0.42) - 0.13, abs(y - 0.5) - 0.22));
-  float box2 = 1.0 - smoothstep(0.0, 0.08, max(abs(r.x - 0.55) - 0.05, abs(y - 0.3) - 0.28));
-  col += (box1 * 0.9 + box2 * 0.5) * mix(vec3(1.0), vec3(0.75, 0.95, 1.0), dark);
-  // Coloured panels low on the sides: pink left, cyan right
-  col += (1.0 - smoothstep(0.0, 0.2, length(vec2(r.x, y) - vec2(-0.7, -0.35)) - 0.1)) * mix(vec3(1.0, 0.45, 0.8), vec3(1.0, 0.3, 0.9), dark) * 0.35;
-  col += (1.0 - smoothstep(0.0, 0.2, length(vec2(r.x, y) - vec2(0.7, -0.45)) - 0.1)) * mix(vec3(0.4, 0.9, 1.0), vec3(0.2, 0.95, 1.0), dark) * 0.35;
+// Photo studio reflected by the chrome. r: reflected direction in view space
+// (z towards the viewer). The studio turns slowly so the reflections slide.
+float band(float x, float c, float w) { return 1.0 - smoothstep(w * 0.4, w, abs(x - c)); }
+
+float studio(vec3 r, float t) {
+  // Back wall (behind the object, seen near its edges) is dark: black contours
+  float back = mix(0.08, 1.0, smoothstep(-0.9, -0.35, r.z));
+  vec2 xz = rot(t * 0.11) * r.xz;
+  float x = xz.x;
+  float y = r.y + 0.14 * x + 0.24; // horizon low on the ball, slightly tilted
+  // Bright ceiling, light floor, both crossed by dark bands that follow the curvature
+  float v = mix(mix(0.5, 0.2, smoothstep(-0.05, -0.3, y)), mix(0.72, 1.0, smoothstep(0.1, 0.9, y)), smoothstep(-0.01, 0.01, y));
+  v = mix(v, 0.72, band(y, -0.55, 0.22));       // light floor reflection
+  v -= band(y, 0.38, 0.1) * 0.62;               // dark band across the ceiling
+  v -= band(y, -0.85, 0.2) * 0.3;               // dark band low down
+  v += band(y, 0.025, 0.035) * 0.3;             // razor horizon
+  v += band(x, 0.55, 0.18) * smoothstep(-0.35, -0.1, y) * 0.55; // soft vertical strip light
+  v += band(y, 0.64, 0.14) * 0.35;              // soft horizontal strip light
+  return clamp(v, 0.0, 1.4) * back;
+}
+
+vec3 chrome(vec3 n, float t, float dark) {
+  // Per-channel tilt split: the oily rainbow fringe on contrasted edges
+  vec3 I = vec3(0.0, 0.0, -1.0);
+  vec3 rR = reflect(I, normalize(vec3(n.xy * 1.07, n.z)));
+  vec3 rG = reflect(I, n);
+  vec3 rB = reflect(I, normalize(vec3(n.xy * 0.93, n.z)));
+  vec3 col = vec3(studio(rR, t), studio(rG, t), studio(rB, t));
+  // Thin holographic film over the silver
+  vec3 film = 0.5 + 0.5 * cos(6.2831 * (n.z * 1.4 + rG.x * 0.35 + t * 0.03 + vec3(0.0, 0.33, 0.67)));
+  col = mix(col, col * (0.62 + 0.76 * film), 0.2);
+  col *= vec3(0.96, 0.98, 1.03);
+  // Fresnel rim, then a hard key-light hotspot
+  col = mix(col, vec3(1.0), pow(1.0 - n.z, 5.0) * mix(0.45, 0.7, dark));
+  col += pow(max(dot(rG, normalize(vec3(-0.45, 0.62, 0.64))), 0.0), 140.0) * 1.2;
   return col;
 }
 
@@ -160,16 +204,16 @@ void main() {
   float px = 1.0 / u_res.y;
   vec3 grad;
 
-  // ── Silhouette: distance in the z = 0 plane (all sphere centres lie on it) ──
+  // ── Silhouette: distance in the z = 0 plane (all centres lie on it) ──
   float d0 = scene(vec3(uv, 0.0), false, grad);
   float alpha = 1.0 - smoothstep(-px, px, d0);
 
-  // ── Background ──
-  vec3 bgL = mix(vec3(0.72, 0.76, 0.86), vec3(0.93, 0.94, 0.97), uv.y);
-  vec3 bgD = mix(vec3(0.02, 0.02, 0.05), vec3(0.07, 0.06, 0.16), uv.y);
+  // ── Background: plain studio white / black with a soft vignette ──
+  vec2 c = uv - vec2(0.5 * u_res.x / u_res.y, 0.55);
+  float vig = smoothstep(0.2, 1.1, length(c));
+  vec3 bgL = mix(vec3(0.965, 0.965, 0.972), vec3(0.86, 0.865, 0.885), vig);
+  vec3 bgD = mix(vec3(0.045, 0.045, 0.058), vec3(0.008, 0.008, 0.012), vig);
   vec3 bg = mix(bgL, bgD, u_dark);
-  vec3 holoBg = 0.5 + 0.5 * cos(6.2831 * (uv.x * 0.35 - uv.y * 0.2 + t * 0.02 + vec3(0.0, 0.33, 0.67)));
-  bg = mix(bg, bg * (0.75 + 0.5 * holoBg), mix(0.18, 0.25, u_dark));
 
   vec3 stars = vec3(0.0);
   vec2 base = floor(uv * 6.0);
@@ -177,25 +221,25 @@ void main() {
     for (int xx = -1; xx <= 1; xx++) {
       vec2 cell = base + vec2(float(xx), float(yy));
       float h = hash(cell);
-      if (h < 0.55) continue;
+      if (h < 0.6) continue;
       vec2 sp = (cell + 0.25 + 0.5 * vec2(hash(cell + 3.1), hash(cell + 7.7))) / 6.0;
       float life = fract(t / (3.0 + 4.0 * hash(cell + 5.3)) + h * 7.0);
       float e = sin(PI * life);
       e *= e;
       if (e < 0.01) continue;
-      float size = (0.012 + 0.02 * hash(cell + 1.3)) * (0.5 + 0.5 * e);
+      float size = (0.012 + 0.022 * hash(cell + 1.3)) * (0.5 + 0.5 * e);
       vec2 d = rot(life * 1.2 + h * 6.28) * (uv - sp);
       if (dot(d, d) > size * size * 9.0) continue;
       stars += prism(d, size) * e;
     }
   }
   stars = clamp(stars, 0.0, 1.0);
-  bg = mix(mix(bg, vec3(0.42, 0.34, 0.92), stars), mix(bg, vec3(1.0), stars) + stars * vec3(0.1, 0.3, 0.4), u_dark);
+  bg = mix(mix(bg, vec3(0.32, 0.33, 0.38), stars), mix(bg, vec3(1.0), stars), u_dark);
 
-  // Soft contact shadow (light) / neon glow (dark) around the liquid
-  float halo = (1.0 - smoothstep(0.0, 0.045, d0)) * (1.0 - alpha);
-  bg = mix(bg, bg * 0.82, halo * 0.6 * (1.0 - u_dark));
-  bg += halo * 0.3 * u_dark * vec3(0.3, 0.85, 1.0);
+  // Soft contact shadow in light mode, faint silver glow in dark mode
+  float halo = (1.0 - smoothstep(0.0, 0.04, d0)) * (1.0 - alpha);
+  bg = mix(bg, bg * 0.86, halo * (1.0 - u_dark));
+  bg += halo * 0.05 * u_dark;
 
   // ── Surface ──
   vec3 col = bg;
@@ -203,7 +247,7 @@ void main() {
     // Bisection between the centre plane (inside) and ZMAX (outside)
     float lo = 0.0;
     float hi = ZMAX;
-    for (int k = 0; k < 13; k++) {
+    for (int k = 0; k < 12; k++) {
       float mid = 0.5 * (lo + hi);
       if (scene(vec3(uv, mid), false, grad) < 0.0) lo = mid; else hi = mid;
     }
@@ -214,13 +258,7 @@ void main() {
     // with liquid instead of showing a dark hole
     float pit = 0.8 * (1.0 - smoothstep(0.35, 0.85, lo / max(-d0, 1e-4)));
     n = normalize(mix(n, vec3(0.0, 0.0, 1.0), pit * smoothstep(px, 4.0 * px, -d0)));
-    vec3 rdir = reflect(vec3(0.0, 0.0, -1.0), n);
-    vec3 chrome = env(rdir, u_dark);
-    vec3 irid = 0.5 + 0.5 * cos(6.2831 * (rdir.x * 0.9 + rdir.y * 0.4 + t * 0.03 + vec3(0.0, 0.33, 0.67)));
-    chrome = mix(chrome, chrome * (0.6 + 0.7 * irid), mix(0.22, 0.35, u_dark));
-    chrome += pow(max(dot(rdir, normalize(vec3(-0.45, 0.6, 0.65))), 0.0), 80.0) * 0.8;
-    chrome *= 0.78 + 0.22 * n.z;
-    col = mix(bg, chrome, alpha);
+    col = mix(bg, chrome(n, t, u_dark), alpha);
   }
 
   // Glints on the chrome, near each ball's highlight
@@ -233,7 +271,7 @@ void main() {
     e = e * e * e;
     if (e < 0.02) continue;
     vec2 d = rot(life * 0.9) * (uv - (u_blobs[i].xy + vec2(-0.32, 0.38) * r));
-    float size = r * 0.3 * (0.6 + 0.4 * e);
+    float size = r * 0.28 * (0.6 + 0.4 * e);
     if (dot(d, d) > size * size * 9.0) continue;
     glint += prism(d, size) * e;
   }
@@ -292,6 +330,8 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     blobs: gl.getUniformLocation(program, 'u_blobs'),
     dir: gl.getUniformLocation(program, 'u_dir'),
     trail: gl.getUniformLocation(program, 'u_trail'),
+    lobes: gl.getUniformLocation(program, 'u_lobes'),
+    reach: gl.getUniformLocation(program, 'u_reach'),
     smooth: gl.getUniformLocation(program, 'u_smooth'),
   }
 
@@ -331,6 +371,19 @@ export function startChromeEngine(canvas, Matter, options = {}) {
       return node
     })
   })
+
+  const lobes = blobs.map(({ body, r }, i) =>
+    LOBE_SCALE.map((scale, j) => {
+      const phase = i * 2.4 + j * Math.PI * 0.9
+      const node = Bodies.circle(body.position.x + r * Math.cos(phase), body.position.y + r * Math.sin(phase), 2, {
+        frictionAir: 0.01,
+        collisionFilter: { group: -1, category: 0x0002, mask: 0 },
+      })
+      Composite.add(engine.world, node)
+      // Each lobe circles at its own pace, some one way, some the other
+      return { body: node, scale: scale * (0.85 + 0.3 * Math.abs(Math.sin(i * 1.9 + j))), phase, spin: (j ? -1 : 1) * (0.18 + 0.05 * (i % 3)) }
+    }),
+  )
 
   let walls = []
   const buildWalls = () => {
@@ -380,6 +433,21 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     blobs.forEach(({ body, r }, i) => {
       const p = body.position
 
+      // Lobes: spring towards a point circling the blob at a breathing distance,
+      // pulled back in under the magnet so the gathered drop stays round
+      lobes[i].forEach((lobe, j) => {
+        const angle = lobe.phase + t * lobe.spin
+        const breath = 0.5 + 0.5 * Math.sin(t * (0.31 + 0.07 * j) + lobe.phase * 1.7)
+        const reach = r * (LOBE_REACH[0] + (LOBE_REACH[1] - LOBE_REACH[0]) * breath) * (1 - 0.85 * grip)
+        const lp = lobe.body.position
+        const lv = lobe.body.velocity
+        accelerate(
+          lobe.body,
+          LOBE_SPRING * (p.x + reach * Math.cos(angle) - lp.x) + LOBE_MATCH * (body.velocity.x - lv.x) * 60,
+          LOBE_SPRING * (p.y + reach * Math.sin(angle) - lp.y) + LOBE_MATCH * (body.velocity.y - lv.y) * 60,
+        )
+      })
+
       if (!pointer.held) {
         const target = wanderTarget(i, t, w, h)
         accelerate(body, (target.x - p.x) * WANDER, (target.y - p.y) * WANDER)
@@ -427,6 +495,8 @@ export function startChromeEngine(canvas, Matter, options = {}) {
   const blobData = new Float32Array(N * 4)
   const dirData = new Float32Array(N * 2)
   const trailData = new Float32Array(T * 3)
+  const lobeData = new Float32Array(N * LOBES * 3)
+  const reachData = new Float32Array(N)
   let dark = isDark() ? 1 : 0
 
   const draw = (t) => {
@@ -441,11 +511,25 @@ export function startChromeEngine(canvas, Matter, options = {}) {
       blobData[i * 4 + 3] = 1 + Math.min(speed * 0.6, 0.35)
       dirData[i * 2] = speed > 1e-4 ? vx / speed : 1
       dirData[i * 2 + 1] = speed > 1e-4 ? vy / speed : 0
+      // Bounding radius (px) of everything drawn for this blob
+      let reach = r * 1.4
+      const grow = (q, rq) => {
+        reach = Math.max(reach, Math.hypot(q.x - body.position.x, q.y - body.position.y) + rq)
+      }
+      trails[i].forEach((node, k) => grow(node.position, r * TRAIL_SCALE[k]))
+      lobes[i].forEach((lobe) => grow(lobe.body.position, r * lobe.scale))
+      reachData[i] = reach / h
       trails[i].forEach((node, k) => {
         const o = (i * TRAIL_SCALE.length + k) * 3
         trailData[o] = node.position.x / h
         trailData[o + 1] = 1 - node.position.y / h
         trailData[o + 2] = (r * TRAIL_SCALE[k]) / h
+      })
+      lobes[i].forEach((lobe, j) => {
+        const o = (i * LOBES + j) * 3
+        lobeData[o] = lobe.body.position.x / h
+        lobeData[o + 1] = 1 - lobe.body.position.y / h
+        lobeData[o + 2] = (r * lobe.scale) / h
       })
     })
     gl.uniform2f(u.res, canvas.width, canvas.height)
@@ -455,6 +539,8 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     gl.uniform4fv(u.blobs, blobData)
     gl.uniform2fv(u.dir, dirData)
     gl.uniform3fv(u.trail, trailData)
+    gl.uniform3fv(u.lobes, lobeData)
+    gl.uniform1fv(u.reach, reachData)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
@@ -550,6 +636,7 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     engine,
     blobs,
     trails,
+    lobes,
     pointer,
     stats,
     kineticEnergy: () => blobs.reduce((sum, { body }) => sum + body.speed * body.speed, 0),
