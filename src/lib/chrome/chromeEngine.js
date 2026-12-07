@@ -294,6 +294,24 @@ vec3 chrome(vec3 n, float t, float dark) {
   return col;
 }
 
+// Black lacquered ink: a dark mirror where only the studio lights survive, with an oily
+// rainbow sheen on the slopes
+vec3 blackInk(vec3 n, float t) {
+  vec3 I = vec3(0.0, 0.0, -1.0);
+  vec3 rR = reflect(I, normalize(vec3(n.xy * 1.07, n.z)));
+  vec3 rG = reflect(I, n);
+  vec3 rB = reflect(I, normalize(vec3(n.xy * 0.93, n.z)));
+  vec3 col = vec3(studio(rR, t), studio(rG, t), studio(rB, t));
+  col = pow(col / 1.4, vec3(3.0)) * 1.1;
+  float edge = 1.0 - n.z;
+  vec3 film = 0.5 + 0.5 * cos(6.2831 * (n.z * 1.8 + rG.x * 0.5 + t * 0.03 + vec3(0.0, 0.33, 0.67)));
+  col += film * (0.03 + 0.3 * smoothstep(0.02, 0.4, edge) * (1.0 - smoothstep(0.6, 0.95, edge)));
+  col += vec3(0.02, 0.02, 0.025);
+  col = mix(col, vec3(0.9), pow(edge, 5.0) * 0.3);
+  col += pow(max(dot(rG, normalize(vec3(-0.45, 0.62, 0.64))), 0.0), 140.0) * 1.2;
+  return col;
+}
+
 float sparkle(vec2 d, float size) {
   d /= size;
   float ax = abs(d.x);
@@ -376,7 +394,8 @@ void main() {
     vec2 swell = vec2(3.1 * cos(a1) + 2.47 * cos(1.9 * q.x - 0.15 * t) * cos(a2), 3.91 * cos(2.3 * q.y + 0.2 * t) * cos(a1) + 2.7 * cos(a2));
     g += ${SWELL.toFixed(2)} * swell / 6.0 * smoothstep(4.0, 14.0, c.y);
     vec3 n = normalize(vec3(-g, 1.0));
-    vec3 ink = chrome(n, t, u_dark);
+    // Silver ink on the black page, black lacquer on the white one
+    vec3 ink = u_dark > 0.5 ? chrome(n, t, u_dark) : blackInk(n, t);
     ink = mix(ink, vec3(1.0), stars(uv, 9.0, 0.25, 17.0, t * 1.3));   // glints on the metal
     col = mix(bg, ink, alpha);
   }
