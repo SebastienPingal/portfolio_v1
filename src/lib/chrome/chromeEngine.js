@@ -8,9 +8,10 @@
 // cohesion, and the pointer (hover = slight pull, held button = magnet that springs
 // to the pointer and matches its velocity, so the drop sticks to the mouse).
 //
-// Melty shapes: each blob also carries two lobes (a bulb on a neck) that slowly
-// circle it at a breathing distance, so at rest the drops read as Y2K "melty
-// chrome" shapes rather than spheres. Under the magnet they are drawn back in.
+// Melty shapes: each blob also carries two bent arms (a neck thinning down to a
+// small bulb) that slowly circle it, curl and stretch, and small free droplets
+// drift around, melting into the shapes and pulling away again. The relief is
+// flattened like poured metal. Under the magnet everything is drawn back in.
 //
 // Rendering: one full-screen WebGL fragment shader (no 3D library):
 //   - real 3D spheres, tapered capsules (tails, necks) fused by a smooth union
@@ -27,9 +28,10 @@
 export const N = 7
 export const TRAIL_SCALE = [0.78, 0.62, 0.47, 0.33, 0.2] // tail radius / blob radius, head → tip
 export const LOBES = 2
+export const DROPS = 8
 const T = N * TRAIL_SCALE.length
 
-const SMOOTH = 0.019            // smooth-union radius (uv): how far apart blobs start to bridge
+const SMOOTH = 0.014            // smooth-union radius (uv): how far apart blobs start to bridge
 const SMOOTH_HELD = 0.034       // wider while gathered: valleys fill in, one drop
 const COLLISION_SCALE = 0.8     // collision radius / visual radius
 const COLLISION_SCALE_HELD = 0.4 // blobs sink into each other under the magnet
@@ -52,12 +54,16 @@ const TRAIL_MASS = 0.05         // each tail node's mass / its blob's: heavy, la
 const TRAIL_STIFFNESS = 0.03
 const TRAIL_DAMPING = 0.08
 const TRAIL_AIR = 0.06
-const LOBE_SCALE = [0.56, 0.4]  // lobe radius / blob radius
-const LOBE_REACH = [1.1, 2.2] // lobe distance from its blob's centre, × blob radius (breathes in this range)
-const LOBE_SPRING = 14          // 1/s²: lobe towards its moving target around the blob
-const LOBE_MATCH = 5            // 1/s: lobe velocity towards its blob's (no sloshing forever)
+const LOBE_SCALE = [0.42, 0.3]  // arm tip bulb radius / blob radius
+const LOBE_REACH = [2.4, 5.2]   // arm length, × blob radius (breathes in this range)
+const LOBE_SPRING = 12          // 1/s²: arm mid point towards its moving target around the blob
+const TIP_SPRING = 7            // 1/s²: softer for the tip, so it trails behind and the arm bends
+const LOBE_MATCH = 5            // 1/s: arm velocity towards its blob's (no sloshing forever)
+const NECK_RADIUS = 0.4         // arm radius where it leaves its blob, × blob radius (shader: NECK)
+const DROP_RADIUS = [0.012, 0.026] // free droplets, uv
+const DROP_REACH = [0.6, 4.2]   // droplet distance from its host blob, × host radius
 
-export const blobRadiusUv = (i) => 0.06 + 0.025 * Math.sin(i * 3.1 + 1.0)
+export const blobRadiusUv = (i) => 0.042 + 0.014 * Math.sin(i * 3.1 + 1.0)
 
 const wanderTarget = (i, t, w, h) => ({
   x: w * (0.5 + 0.4 * Math.sin(t * (0.1 + 0.027 * i) + i * 1.7)),
@@ -75,20 +81,24 @@ precision highp float;
 #define T ${T}
 #define K ${TRAIL_SCALE.length}
 #define L ${LOBES}
+#define D ${DROPS}
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_dark;
 uniform vec4 u_blobs[N];     // x, y, r, stretch   (uv: height = 1, y up)
 uniform vec2 u_dir[N];       // unit direction of motion
 uniform vec3 u_trail[T];     // x, y, r   (K nodes per blob, head → tip)
-uniform vec3 u_lobes[N * L]; // x, y, r
+uniform vec4 u_lobes[N * L]; // tip x, y, mid x, y
+uniform vec3 u_drops[D];     // x, y, r
 uniform float u_reach[N];    // radius around each blob centre that holds its tail and lobes
 uniform float u_smooth;      // smooth-union radius
 
 const float PI = 3.14159265;
 #define SK u_smooth
 const float ZMAX = 0.24;   // above every possible surface point
-const float NECK = 0.45;   // neck radius where a lobe leaves its blob, × blob radius
+const float ZS = 1.6;      // relief flattening: heights are divided by this
+const float NECK = ${NECK_RADIUS.toFixed(2)};
+const float MID = 0.15;    // arm radius at its bend, × blob radius
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 mat2 rot(float a) { float c = cos(a); float s = sin(a); return mat2(c, -s, s, c); }
@@ -105,19 +115,20 @@ void addTerm(float d, vec3 gdir, inout float sum, inout vec3 gsum, bool wantGrad
 void addSphere(vec3 p, vec2 c, float r, vec2 dir, float s, inout float sum, inout vec3 gsum, bool wantGrad) {
   vec2 d = p.xy - c;
   vec2 perp = vec2(-dir.y, dir.x);
-  vec3 l = vec3(dot(d, dir) / s, dot(d, perp) * s, p.z);
+  vec3 l = vec3(dot(d, dir) / s, dot(d, perp) * s, p.z * ZS);
   float len = length(l);
   vec3 u = l / max(len, 1e-6);
-  addTerm(len - r, vec3(dir * (u.x / s) + perp * (u.y * s), u.z), sum, gsum, wantGrad);
+  addTerm(len - r, vec3(dir * (u.x / s) + perp * (u.y * s), u.z * ZS), sum, gsum, wantGrad);
 }
 
 // Tapered capsule lying in the z = 0 plane: tail segments and lobe necks
 void addCone(vec3 p, vec2 a, float ra, vec2 b, float rb, inout float sum, inout vec3 gsum, bool wantGrad) {
   vec2 ba = b - a;
   float h = clamp(dot(p.xy - a, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
-  vec3 q = vec3(p.xy - a - ba * h, p.z);
+  vec3 q = vec3(p.xy - a - ba * h, p.z * ZS);
   float len = length(q);
-  addTerm(len - mix(ra, rb, h), q / max(len, 1e-6), sum, gsum, wantGrad);
+  vec3 u = q / max(len, 1e-6);
+  addTerm(len - mix(ra, rb, h), vec3(u.xy, u.z * ZS), sum, gsum, wantGrad);
 }
 
 float scene(vec3 p, bool wantGrad, out vec3 grad) {
@@ -135,10 +146,17 @@ float scene(vec3 p, bool wantGrad, out vec3 grad) {
       prev = node;
     }
     for (int j = 0; j < L; j++) {
-      vec3 lobe = u_lobes[i * L + j];
-      addCone(p, b.xy, b.z * NECK, lobe.xy, lobe.z * 0.55, sum, gsum, wantGrad);
-      addSphere(p, lobe.xy, lobe.z, vec2(1.0, 0.0), 1.0, sum, gsum, wantGrad);
+      vec4 arm = u_lobes[i * L + j];
+      float tipR = b.z * (j == 0 ? ${LOBE_SCALE[0].toFixed(3)} : ${LOBE_SCALE[1].toFixed(3)});
+      addCone(p, b.xy, b.z * NECK, arm.zw, b.z * MID, sum, gsum, wantGrad);
+      addCone(p, arm.zw, b.z * MID, arm.xy, tipR * 0.5, sum, gsum, wantGrad);
+      addSphere(p, arm.xy, tipR, vec2(1.0, 0.0), 1.0, sum, gsum, wantGrad);
     }
+  }
+  for (int i = 0; i < D; i++) {
+    vec3 drop = u_drops[i];
+    if (length(p.xy - drop.xy) - drop.z > 10.0 * SK) continue;
+    addSphere(p, drop.xy, drop.z, vec2(1.0, 0.0), 1.0, sum, gsum, wantGrad);
   }
   grad = gsum / max(sum, 1e-30);
   return -SK * log(max(sum, 1e-30));
@@ -332,6 +350,7 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     trail: gl.getUniformLocation(program, 'u_trail'),
     lobes: gl.getUniformLocation(program, 'u_lobes'),
     reach: gl.getUniformLocation(program, 'u_reach'),
+    drops: gl.getUniformLocation(program, 'u_drops'),
     smooth: gl.getUniformLocation(program, 'u_smooth'),
   }
 
@@ -372,18 +391,35 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     })
   })
 
+  const ghost = (x, y) => {
+    const node = Bodies.circle(x, y, 2, { frictionAir: 0.01, collisionFilter: { group: -1, category: 0x0002, mask: 0 } })
+    Composite.add(engine.world, node)
+    return node
+  }
+
+  // Arms: a mid point and a tip per arm, each springing to a point that circles the blob
   const lobes = blobs.map(({ body, r }, i) =>
     LOBE_SCALE.map((scale, j) => {
       const phase = i * 2.4 + j * Math.PI * 0.9
-      const node = Bodies.circle(body.position.x + r * Math.cos(phase), body.position.y + r * Math.sin(phase), 2, {
-        frictionAir: 0.01,
-        collisionFilter: { group: -1, category: 0x0002, mask: 0 },
-      })
-      Composite.add(engine.world, node)
-      // Each lobe circles at its own pace, some one way, some the other
-      return { body: node, scale: scale * (0.85 + 0.3 * Math.abs(Math.sin(i * 1.9 + j))), phase, spin: (j ? -1 : 1) * (0.18 + 0.05 * (i % 3)) }
+      const x = body.position.x + r * 2 * Math.cos(phase)
+      const y = body.position.y + r * 2 * Math.sin(phase)
+      // Each arm circles at its own pace, some one way, some the other
+      return { mid: ghost(x, y), body: ghost(x, y), scale, phase, spin: (j ? -1 : 1) * (0.16 + 0.05 * (i % 3)) }
     }),
   )
+
+  // Free droplets: each drifts around a host blob, melting into it and pulling away
+  const drops = Array.from({ length: DROPS }, (_, k) => {
+    const host = blobs[(k * 3) % N]
+    const phase = k * 2.1 + 0.7
+    return {
+      host,
+      body: ghost(host.body.position.x + host.r * 3 * Math.cos(phase), host.body.position.y + host.r * 3 * Math.sin(phase)),
+      radius: DROP_RADIUS[0] + (DROP_RADIUS[1] - DROP_RADIUS[0]) * (0.5 + 0.5 * Math.sin(k * 4.3)),
+      phase,
+      spin: (k % 2 ? -1 : 1) * (0.12 + 0.03 * (k % 4)),
+    }
+  })
 
   let walls = []
   const buildWalls = () => {
@@ -429,23 +465,35 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     })
   }
 
+  // Spring a ghost node to (x, y) and damp its velocity towards its owner's
+  const pullTo = (node, owner, x, y, k) => {
+    accelerate(
+      node,
+      k * (x - node.position.x) + LOBE_MATCH * (owner.velocity.x - node.velocity.x) * 60,
+      k * (y - node.position.y) + LOBE_MATCH * (owner.velocity.y - node.velocity.y) * 60,
+    )
+  }
+
   const applyForces = (t) => {
+    drops.forEach((drop) => {
+      const { body, r } = drop.host
+      const angle = drop.phase + t * drop.spin
+      const breath = 0.5 + 0.5 * Math.sin(t * 0.23 + drop.phase * 2.3)
+      const reach = r * (DROP_REACH[0] + (DROP_REACH[1] - DROP_REACH[0]) * breath) * (1 - 0.8 * grip)
+      pullTo(drop.body, body, body.position.x + reach * Math.cos(angle), body.position.y + reach * Math.sin(angle), 5)
+    })
+
     blobs.forEach(({ body, r }, i) => {
       const p = body.position
 
-      // Lobes: spring towards a point circling the blob at a breathing distance,
-      // pulled back in under the magnet so the gathered drop stays round
+      // Arms: circle the blob, curl and breathe; drawn back in under the magnet
       lobes[i].forEach((lobe, j) => {
         const angle = lobe.phase + t * lobe.spin
-        const breath = 0.5 + 0.5 * Math.sin(t * (0.31 + 0.07 * j) + lobe.phase * 1.7)
+        const breath = 0.5 + 0.5 * Math.sin(t * (0.29 + 0.07 * j) + lobe.phase * 1.7)
         const reach = r * (LOBE_REACH[0] + (LOBE_REACH[1] - LOBE_REACH[0]) * breath) * (1 - 0.85 * grip)
-        const lp = lobe.body.position
-        const lv = lobe.body.velocity
-        accelerate(
-          lobe.body,
-          LOBE_SPRING * (p.x + reach * Math.cos(angle) - lp.x) + LOBE_MATCH * (body.velocity.x - lv.x) * 60,
-          LOBE_SPRING * (p.y + reach * Math.sin(angle) - lp.y) + LOBE_MATCH * (body.velocity.y - lv.y) * 60,
-        )
+        const curl = 0.7 * Math.sin(t * 0.37 + lobe.phase)
+        pullTo(lobe.mid, body, p.x + reach * 0.55 * Math.cos(angle - curl), p.y + reach * 0.55 * Math.sin(angle - curl), LOBE_SPRING)
+        pullTo(lobe.body, body, p.x + reach * Math.cos(angle), p.y + reach * Math.sin(angle), TIP_SPRING)
       })
 
       if (!pointer.held) {
@@ -495,7 +543,8 @@ export function startChromeEngine(canvas, Matter, options = {}) {
   const blobData = new Float32Array(N * 4)
   const dirData = new Float32Array(N * 2)
   const trailData = new Float32Array(T * 3)
-  const lobeData = new Float32Array(N * LOBES * 3)
+  const lobeData = new Float32Array(N * LOBES * 4)
+  const dropData = new Float32Array(DROPS * 3)
   const reachData = new Float32Array(N)
   let dark = isDark() ? 1 : 0
 
@@ -517,7 +566,10 @@ export function startChromeEngine(canvas, Matter, options = {}) {
         reach = Math.max(reach, Math.hypot(q.x - body.position.x, q.y - body.position.y) + rq)
       }
       trails[i].forEach((node, k) => grow(node.position, r * TRAIL_SCALE[k]))
-      lobes[i].forEach((lobe) => grow(lobe.body.position, r * lobe.scale))
+      lobes[i].forEach((lobe) => {
+        grow(lobe.body.position, r * lobe.scale)
+        grow(lobe.mid.position, r * NECK_RADIUS)
+      })
       reachData[i] = reach / h
       trails[i].forEach((node, k) => {
         const o = (i * TRAIL_SCALE.length + k) * 3
@@ -526,10 +578,11 @@ export function startChromeEngine(canvas, Matter, options = {}) {
         trailData[o + 2] = (r * TRAIL_SCALE[k]) / h
       })
       lobes[i].forEach((lobe, j) => {
-        const o = (i * LOBES + j) * 3
+        const o = (i * LOBES + j) * 4
         lobeData[o] = lobe.body.position.x / h
         lobeData[o + 1] = 1 - lobe.body.position.y / h
-        lobeData[o + 2] = (r * lobe.scale) / h
+        lobeData[o + 2] = lobe.mid.position.x / h
+        lobeData[o + 3] = 1 - lobe.mid.position.y / h
       })
     })
     gl.uniform2f(u.res, canvas.width, canvas.height)
@@ -539,7 +592,13 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     gl.uniform4fv(u.blobs, blobData)
     gl.uniform2fv(u.dir, dirData)
     gl.uniform3fv(u.trail, trailData)
-    gl.uniform3fv(u.lobes, lobeData)
+    gl.uniform4fv(u.lobes, lobeData)
+    drops.forEach((drop, k) => {
+      dropData[k * 3] = drop.body.position.x / h
+      dropData[k * 3 + 1] = 1 - drop.body.position.y / h
+      dropData[k * 3 + 2] = drop.radius
+    })
+    gl.uniform3fv(u.drops, dropData)
     gl.uniform1fv(u.reach, reachData)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
@@ -637,6 +696,7 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     blobs,
     trails,
     lobes,
+    drops,
     pointer,
     stats,
     kineticEnergy: () => blobs.reduce((sum, { body }) => sum + body.speed * body.speed, 0),
