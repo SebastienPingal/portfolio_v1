@@ -1,185 +1,237 @@
-// 💿 Y2K liquid chrome background engine (framework-agnostic, testable on its own).
+// 💿 Y2K liquid chrome ink (framework-agnostic, testable on its own).
 //
-// Physics: matter.js. Each blob is a circle body whose collision radius is a bit
-// smaller than its visual radius, so touching blobs fuse into a liquid bridge but
-// never collapse into each other. Tails are chains of collision-less nodes on soft
-// constraints: they lag behind with their own inertia and are drawn as one tapered
-// stream of liquid. We only add a few bounded forces: wandering, short-range
-// cohesion, and the pointer (hover = slight pull, held button = magnet that springs
-// to the pointer and matches its velocity, so the drop sticks to the mouse).
+// The ink is a 2D particle fluid (double density relaxation, Clavet et al. 2005):
+// surface tension holds pools together, thin streams stretch and snap into droplets,
+// droplets merge back. Nothing floats: at rest the ink lies still on an invisible
+// page. The pointer pushes it away (and drags it a little along its path), and every
+// particle slowly springs back to where it was laid down, so the composition recovers.
 //
-// Melty shapes: each blob also carries two bent arms (a neck thinning down to a
-// small bulb) that slowly circle it, curl and stretch, and small free droplets
-// drift around, melting into the shapes and pulling away again. The relief is
-// flattened like poured metal. Under the magnet everything is drawn back in.
+// Rendering (WebGL, two passes, no library):
+//   1. every particle splats a narrow and a wide kernel into a half-float field texture
+//   2. a full-screen pass turns the field into a liquid surface: the narrow field gives
+//      a crisp outline and a rounded rim, the wide field a gentle dome over the pools.
+//      The normal reflects a contrasted photo studio (dark bands that follow the
+//      curvature, black contours, Fresnel rim, per-channel split for the holo fringe).
 //
-// Rendering: one full-screen WebGL fragment shader (no 3D library):
-//   - real 3D spheres, tapered capsules (tails, necks) fused by a smooth union
-//   - the silhouette costs one distance evaluation per pixel; inside it the surface
-//     height is found by bisection (the distance is monotonic in z) → exact normals
-//   - liquid-chrome look as in the usual raymarched liquid-metal demos: a contrasted,
-//     slowly turning photo studio (razor horizon over a dark band, strip lights, dark
-//     back wall for black contours), Fresnel rim, and a per-channel reflection split
-//     for the oily holographic fringe
-//   - prismatic four-point Y2K sparkles on a plain white / black studio background
-//
-// Usage: const chrome = startChromeEngine(canvas, Matter); … chrome.destroy()
+// Usage: const chrome = startChromeEngine(canvas); … chrome.destroy()
 
-export const N = 7
-export const TRAIL_SCALE = [0.78, 0.62, 0.47, 0.33, 0.2] // tail radius / blob radius, head → tip
-export const LOBES = 2
-export const DROPS = 8
-const T = N * TRAIL_SCALE.length
+// 🎯 Fluid (lengths in units of the interaction radius H, time in 1/60 s steps)
+const H_SCALE = 0.02          // H, × viewport height (grows on big screens to cap the count)
+const SPACING = 0.55          // rest spacing of the laid-down ink, × H
+const REST_DENSITY = 1.25     // matches the laid-down packing, so the ink starts at rest
+const STIFFNESS = 0.3
+const NEAR_STIFFNESS = 0.4
+const DAMPING = 0.94          // velocity kept per step: thick ink, no drifting
+const HOME = 0.0006           // spring back to the laid-down position (per step²)
+const HOME_PULL = 0.025       // then a firmer pull (share of the gap per step), strong enough to
+const HOME_DELAY = [45, 260]  // tear ink out of the clumps it was pushed into, easing in over these
+                              // steps after the pointer last touched it: the ink lingers, then returns
+const MAX_SPEED = 0.6         // × H per step, keeps the solver stable
+const MAX_PARTICLES = 3200
 
-const SMOOTH = 0.014            // smooth-union radius (uv): how far apart blobs start to bridge
-const SMOOTH_HELD = 0.034       // wider while gathered: valleys fill in, one drop
-const COLLISION_SCALE = 0.8     // collision radius / visual radius
-const COLLISION_SCALE_HELD = 0.4 // blobs sink into each other under the magnet
-const GRIP_RATE = 5             // 1/s: how fast the grip eases in and out
+// 🎯 Pointer
+const PUSH_RADIUS = 0.075     // × viewport height
+const PUSH = 0.14             // × H per step², at the pointer centre
+const DRAG = 0.22             // share of the pointer's velocity given to the ink under it
 
-// 🎯 Forces in px/s² (scaled by viewport height h where noted)
-const WANDER = 0.9              // spring towards each blob's wandering target (1/s²)
-const COHESION = 0.25           // × h, pull between blobs closer than COHESION_RANGE × (r1 + r2)
-const COHESION_RANGE = 1.6
-const COHESION_RECOVERY = 2   // s: cohesion fades back in after a release, so the drop relaxes apart
-const HOVER = 0.5               // × h
-const HOVER_RANGE = 0.3         // × h
-const MAGNET_K = 110            // 1/s²: spring from each blob to the held pointer
-const MAGNET_MATCH = 12         // 1/s: pulls each blob's velocity towards the pointer's
-const MAGNET_MAX = 9            // × h px/s²: cap, so far blobs fly in without exploding
-const MAX_SPEED = 45            // px per 1/60 s step
-const AIR = 0.018               // matter.js frictionAir: drift, low so motion carries
-const AIR_HELD = 0.01           // damping under the magnet comes from MAGNET_MATCH
-const TRAIL_MASS = 0.05         // each tail node's mass / its blob's: heavy, lagging liquid
-const TRAIL_STIFFNESS = 0.03
-const TRAIL_DAMPING = 0.08
-const TRAIL_AIR = 0.06
-const LOBE_SCALE = [0.42, 0.3]  // arm tip bulb radius / blob radius
-const LOBE_REACH = [2.4, 5.2]   // arm length, × blob radius (breathes in this range)
-const LOBE_SPRING = 12          // 1/s²: arm mid point towards its moving target around the blob
-const TIP_SPRING = 7            // 1/s²: softer for the tip, so it trails behind and the arm bends
-const LOBE_MATCH = 5            // 1/s: arm velocity towards its blob's (no sloshing forever)
-const NECK_RADIUS = 0.4         // arm radius where it leaves its blob, × blob radius (shader: NECK)
-const DROP_RADIUS = [0.012, 0.026] // free droplets, uv
-const DROP_REACH = [0.6, 4.2]   // droplet distance from its host blob, × host radius
+// 🎯 Rendering
+const FIELD_SCALE = 0.5       // field texture size / canvas size
+const NARROW = 2              // narrow kernel radius, × rest spacing
+const WIDE = 5                // wide kernel radius, × rest spacing
+const THRESHOLD = 0.8         // narrow field value at the ink's outline (a lone particle peaks at 1)
+const RIM_WIDTH = 1.4         // narrow field range over which the rim rounds off
+const RIM_HEIGHT = 1.2        // × rest spacing
+const DOME = 11               // × rest spacing: height of the rounded pools (wide field profile)
+const DOME_SOFT = 5           // wide field value over which the dome rounds off
+const SWELL = 0.35            // slow undulation of the pools' surface (slope)
 
-export const blobRadiusUv = (i) => 0.042 + 0.014 * Math.sin(i * 3.1 + 1.0)
+// 🎨 Ink composition: brush strokes of varying thickness across the middle of the page.
+// [x, y of the start (fractions of the viewport), heading (rad), length, max half-width
+// (both × the viewport's shorter side), bend (rad over the stroke), wobble (rad)]
+const STROKES = [
+  [0.16, 0.36, -0.12, 1.15, 0.042, 0.5, 0.35],
+  [0.24, 0.7, 0.2, 0.85, 0.03, -0.7, 0.3],
+  [0.63, 0.16, 1.85, 0.62, 0.026, 0.6, 0.25],
+  [0.4, 0.55, -0.55, 0.5, 0.02, 0.9, 0.2],
+  [0.82, 0.6, 2.75, 0.55, 0.034, -0.5, 0.3],
+]
 
-const wanderTarget = (i, t, w, h) => ({
-  x: w * (0.5 + 0.4 * Math.sin(t * (0.1 + 0.027 * i) + i * 1.7)),
-  y: h * (0.5 + 0.38 * Math.cos(t * (0.083 + 0.021 * i) + i * 2.3)),
-})
+const mulberry32 = (seed) => () => {
+  seed |= 0
+  seed = (seed + 0x6d2b79f5) | 0
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
 
-const VERTEX = `
+const capsuleDist = (px, py, s) => {
+  const bx = s.bx - s.ax
+  const by = s.by - s.ay
+  const t = Math.max(0, Math.min(1, ((px - s.ax) * bx + (py - s.ay) * by) / (bx * bx + by * by || 1)))
+  return Math.hypot(px - s.ax - bx * t, py - s.ay - by * t) - (s.ra + (s.rb - s.ra) * t)
+}
+
+/**
+ * Lays the ink out on a hexagonal grid of the given spacing; returns home positions.
+ * `margin`: how far past the screen edges ink may lie (so strokes don't show a rim there).
+ */
+export function layInk(w, h, spacing, margin = 0) {
+  const rand = mulberry32(11)
+  const m = Math.min(w, h)
+  const segments = []
+  const PARTS = 48
+
+  // Portrait screens get the composition turned a quarter turn (strokes run down the page)
+  const portrait = h > w
+  const lw = portrait ? h : w
+  const lh = portrait ? w : h
+  STROKES.forEach(([fx, fy, heading, fl, fw, bend, wobble]) => {
+    const length = fl * (portrait ? lh * 1.6 : m)
+    const maxR = fw * m
+    const ph1 = rand() * 6.28
+    const ph2 = rand() * 6.28
+    const pulse = 2 + rand() * 3
+    // Thickness: a swelling body tapering to thin ends, with a few pressure pulses
+    const radius = (t) => Math.max(spacing * 0.9, maxR * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05 + 0.02)), 0.7) * (0.65 + 0.35 * Math.sin(pulse * Math.PI * t + ph2)))
+    let ax = fx * lw
+    let ay = fy * lh
+    for (let p = 0; p < PARTS; p++) {
+      const t0 = p / PARTS
+      const t1 = (p + 1) / PARTS
+      const angle = heading + bend * t0 + wobble * Math.sin(2.2 * Math.PI * t0 + ph1)
+      const bx = ax + (Math.cos(angle) * length) / PARTS
+      const by = ay + (Math.sin(angle) * length) / PARTS
+      const s = { ax, ay, bx, by, ra: radius(t0), rb: radius(t1) }
+      if (portrait) {
+        ;[s.ax, s.ay, s.bx, s.by] = [lh - s.ay, s.ax, lh - s.by, s.bx]
+      }
+      segments.push(s)
+      ax = bx
+      ay = by
+    }
+  })
+
+  // Centre the composition on the screen, then box each segment for a quick reject
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  segments.forEach((s) => {
+    minX = Math.min(minX, s.ax, s.bx)
+    maxX = Math.max(maxX, s.ax, s.bx)
+    minY = Math.min(minY, s.ay, s.by)
+    maxY = Math.max(maxY, s.ay, s.by)
+  })
+  const ox = w / 2 - (minX + maxX) / 2
+  const oy = h / 2 - (minY + maxY) / 2
+  segments.forEach((s) => {
+    s.ax += ox
+    s.bx += ox
+    s.ay += oy
+    s.by += oy
+    const r = Math.max(s.ra, s.rb)
+    s.x0 = Math.min(s.ax, s.bx) - r
+    s.x1 = Math.max(s.ax, s.bx) + r
+    s.y0 = Math.min(s.ay, s.by) - r
+    s.y1 = Math.max(s.ay, s.by) + r
+  })
+
+  const inside = (x, y) => {
+    for (const s of segments) {
+      if (x < s.x0 || x > s.x1 || y < s.y0 || y > s.y1) continue
+      if (capsuleDist(x, y, s) < 0) return true
+    }
+    return false
+  }
+
+  const homes = []
+  const rowStep = spacing * 0.866
+  for (let row = 0, y = rowStep / 2 - margin; y < h + margin; row++, y += rowStep) {
+    for (let x = (row % 2 ? spacing / 2 : 0) + spacing / 4 - margin; x < w + margin; x += spacing) {
+      if (inside(x, y)) homes.push(x, y)
+    }
+  }
+  return new Float32Array(homes)
+}
+
+// ── Shaders ──
+const SPLAT_VERTEX = `
+attribute vec2 a_pos;      // css px, y down
+uniform vec2 u_view;       // css viewport size
+uniform float u_size;      // point size in field texels
+void main() {
+  vec2 c = a_pos / u_view * 2.0 - 1.0;
+  gl_Position = vec4(c.x, -c.y, 0.0, 1.0);
+  gl_PointSize = u_size;
+}
+`
+
+const SPLAT_FRAGMENT = `
+precision highp float;
+uniform float u_inner;     // narrow kernel radius / point radius
+void main() {
+  vec2 d = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(d, d);
+  if (r2 > 1.0) discard;
+  float wide = 1.0 - r2;
+  float ri = r2 / (u_inner * u_inner);
+  float narrow = ri < 1.0 ? (1.0 - ri) * (1.0 - ri) * (1.0 - ri) : 0.0;
+  gl_FragColor = vec4(narrow, wide * wide * wide, 0.0, 0.0);
+}
+`
+
+const SCREEN_VERTEX = `
 attribute vec2 a_pos;
 void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
 `
 
-const FRAGMENT = `
+const SCREEN_FRAGMENT = `
 precision highp float;
-#define N ${N}
-#define T ${T}
-#define K ${TRAIL_SCALE.length}
-#define L ${LOBES}
-#define D ${DROPS}
+uniform sampler2D u_field;
+uniform vec2 u_fieldRes;
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_dark;
-uniform vec4 u_blobs[N];     // x, y, r, stretch   (uv: height = 1, y up)
-uniform vec2 u_dir[N];       // unit direction of motion
-uniform vec3 u_trail[T];     // x, y, r   (K nodes per blob, head → tip)
-uniform vec4 u_lobes[N * L]; // tip x, y, mid x, y
-uniform vec3 u_drops[D];     // x, y, r
-uniform float u_reach[N];    // radius around each blob centre that holds its tail and lobes
-uniform float u_smooth;      // smooth-union radius
+uniform float u_spacing;   // rest spacing in field texels
 
 const float PI = 3.14159265;
-#define SK u_smooth
-const float ZMAX = 0.24;   // above every possible surface point
-const float ZS = 1.6;      // relief flattening: heights are divided by this
-const float NECK = ${NECK_RADIUS.toFixed(2)};
-const float MID = 0.15;    // arm radius at its bend, × blob radius
+const float T = ${THRESHOLD.toFixed(2)};
+const float W = ${RIM_WIDTH.toFixed(2)};
+const float DOME_SOFT = ${DOME_SOFT.toFixed(2)};
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 mat2 rot(float a) { float c = cos(a); float s = sin(a); return mat2(c, -s, s, c); }
 
-// Smooth union (log-sum-exp): d = -SK * log(sum exp(-d_i / SK)); far terms are skipped
-void addTerm(float d, vec3 gdir, inout float sum, inout vec3 gsum, bool wantGrad) {
-  if (d > 10.0 * SK) return;
-  float w = exp(-d / SK);
-  sum += w;
-  if (wantGrad) gsum += w * gdir;
+// Manual bilinear filtering (half-float textures are not always filterable)
+vec2 fieldAt(vec2 t) {
+  vec2 p = t - 0.5;
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 a = (i + 0.5) / u_fieldRes;
+  vec2 o = 1.0 / u_fieldRes;
+  vec2 s00 = texture2D(u_field, a).rg;
+  vec2 s10 = texture2D(u_field, a + vec2(o.x, 0.0)).rg;
+  vec2 s01 = texture2D(u_field, a + vec2(0.0, o.y)).rg;
+  vec2 s11 = texture2D(u_field, a + o).rg;
+  return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
 }
 
-// Ellipsoid stretched by s along its motion and squeezed across it
-void addSphere(vec3 p, vec2 c, float r, vec2 dir, float s, inout float sum, inout vec3 gsum, bool wantGrad) {
-  vec2 d = p.xy - c;
-  vec2 perp = vec2(-dir.y, dir.x);
-  vec3 l = vec3(dot(d, dir) / s, dot(d, perp) * s, p.z * ZS);
-  float len = length(l);
-  vec3 u = l / max(len, 1e-6);
-  addTerm(len - r, vec3(dir * (u.x / s) + perp * (u.y * s), u.z * ZS), sum, gsum, wantGrad);
-}
-
-// Tapered capsule lying in the z = 0 plane: tail segments and lobe necks
-void addCone(vec3 p, vec2 a, float ra, vec2 b, float rb, inout float sum, inout vec3 gsum, bool wantGrad) {
-  vec2 ba = b - a;
-  float h = clamp(dot(p.xy - a, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
-  vec3 q = vec3(p.xy - a - ba * h, p.z * ZS);
-  float len = length(q);
-  vec3 u = q / max(len, 1e-6);
-  addTerm(len - mix(ra, rb, h), vec3(u.xy, u.z * ZS), sum, gsum, wantGrad);
-}
-
-float scene(vec3 p, bool wantGrad, out vec3 grad) {
-  float sum = 0.0;
-  vec3 gsum = vec3(0.0);
-  for (int i = 0; i < N; i++) {
-    vec4 b = u_blobs[i];
-    // Skip a whole blob (body, tail, lobes) when this point is clearly out of its reach
-    if (length(p.xy - b.xy) - u_reach[i] > 10.0 * SK) continue;
-    addSphere(p, b.xy, b.z, u_dir[i], b.w, sum, gsum, wantGrad);
-    vec3 prev = vec3(b.xy, u_trail[i * K].z);
-    for (int k = 0; k < K; k++) {
-      vec3 node = u_trail[i * K + k];
-      addCone(p, prev.xy, prev.z, node.xy, node.z, sum, gsum, wantGrad);
-      prev = node;
-    }
-    for (int j = 0; j < L; j++) {
-      vec4 arm = u_lobes[i * L + j];
-      float tipR = b.z * (j == 0 ? ${LOBE_SCALE[0].toFixed(3)} : ${LOBE_SCALE[1].toFixed(3)});
-      addCone(p, b.xy, b.z * NECK, arm.zw, b.z * MID, sum, gsum, wantGrad);
-      addCone(p, arm.zw, b.z * MID, arm.xy, tipR * 0.5, sum, gsum, wantGrad);
-      addSphere(p, arm.xy, tipR, vec2(1.0, 0.0), 1.0, sum, gsum, wantGrad);
-    }
-  }
-  for (int i = 0; i < D; i++) {
-    vec3 drop = u_drops[i];
-    if (length(p.xy - drop.xy) - drop.z > 10.0 * SK) continue;
-    addSphere(p, drop.xy, drop.z, vec2(1.0, 0.0), 1.0, sum, gsum, wantGrad);
-  }
-  grad = gsum / max(sum, 1e-30);
-  return -SK * log(max(sum, 1e-30));
-}
+float band(float x, float c, float w) { return 1.0 - smoothstep(w * 0.4, w, abs(x - c)); }
 
 // Photo studio reflected by the chrome. r: reflected direction in view space
 // (z towards the viewer). The studio turns slowly so the reflections slide.
-float band(float x, float c, float w) { return 1.0 - smoothstep(w * 0.4, w, abs(x - c)); }
-
 float studio(vec3 r, float t) {
-  // Back wall (behind the object, seen near its edges) is dark: black contours
-  float back = mix(0.08, 1.0, smoothstep(-0.9, -0.35, r.z));
+  float back = mix(0.08, 1.0, smoothstep(-0.9, -0.35, r.z)); // dark back wall: black contours
   vec2 xz = rot(t * 0.11) * r.xz;
   float x = xz.x;
-  float y = r.y + 0.14 * x + 0.24; // horizon low on the ball, slightly tilted
-  // Bright ceiling, light floor, both crossed by dark bands that follow the curvature
+  float y = r.y + 0.14 * x + 0.24;
   float v = mix(mix(0.5, 0.2, smoothstep(-0.05, -0.3, y)), mix(0.72, 1.0, smoothstep(0.1, 0.9, y)), smoothstep(-0.01, 0.01, y));
-  v = mix(v, 0.72, band(y, -0.55, 0.22));       // light floor reflection
-  v -= band(y, 0.38, 0.1) * 0.62;               // dark band across the ceiling
-  v -= band(y, -0.85, 0.2) * 0.3;               // dark band low down
-  v += band(y, 0.025, 0.035) * 0.3;             // razor horizon
-  v += band(x, 0.55, 0.18) * smoothstep(-0.35, -0.1, y) * 0.55; // soft vertical strip light
-  v += band(y, 0.64, 0.14) * 0.35;              // soft horizontal strip light
+  v = mix(v, 0.72, band(y, -0.55, 0.22));                         // light floor reflection
+  v -= band(y, 0.38, 0.1) * 0.62;                                 // dark band across the ceiling
+  v -= band(y, -0.85, 0.2) * 0.3;                                 // dark band low down
+  v += band(y, 0.025, 0.035) * 0.3;                               // razor horizon
+  v += band(x, 0.55, 0.18) * smoothstep(-0.35, -0.1, y) * 0.55;   // soft vertical strip light
+  v += band(y, 0.64, 0.14) * 0.35;                                // soft horizontal strip light
   return clamp(v, 0.0, 1.4) * back;
 }
 
@@ -216,84 +268,76 @@ vec3 prism(vec2 d, float size) {
   return vec3(sparkle(d, size * 1.08), sparkle(d, size), sparkle(d, size * 0.92));
 }
 
-void main() {
-  vec2 uv = gl_FragCoord.xy / u_res.y;
-  float t = u_time;
-  float px = 1.0 / u_res.y;
-  vec3 grad;
-
-  // ── Silhouette: distance in the z = 0 plane (all centres lie on it) ──
-  float d0 = scene(vec3(uv, 0.0), false, grad);
-  float alpha = 1.0 - smoothstep(-px, px, d0);
-
-  // ── Background: plain studio white / black with a soft vignette ──
-  vec2 c = uv - vec2(0.5 * u_res.x / u_res.y, 0.55);
-  float vig = smoothstep(0.2, 1.1, length(c));
-  vec3 bgL = mix(vec3(0.965, 0.965, 0.972), vec3(0.86, 0.865, 0.885), vig);
-  vec3 bgD = mix(vec3(0.045, 0.045, 0.058), vec3(0.008, 0.008, 0.012), vig);
-  vec3 bg = mix(bgL, bgD, u_dark);
-
-  vec3 stars = vec3(0.0);
-  vec2 base = floor(uv * 6.0);
+// Twinkling four-point stars on a grid of cells (density: share of lit cells)
+vec3 stars(vec2 uv, float cells, float density, float seed, float t) {
+  vec3 acc = vec3(0.0);
+  vec2 base = floor(uv * cells);
   for (int yy = -1; yy <= 1; yy++) {
     for (int xx = -1; xx <= 1; xx++) {
       vec2 cell = base + vec2(float(xx), float(yy));
-      float h = hash(cell);
-      if (h < 0.6) continue;
-      vec2 sp = (cell + 0.25 + 0.5 * vec2(hash(cell + 3.1), hash(cell + 7.7))) / 6.0;
-      float life = fract(t / (3.0 + 4.0 * hash(cell + 5.3)) + h * 7.0);
+      float h = hash(cell + seed);
+      if (h > density) continue;
+      vec2 sp = (cell + 0.25 + 0.5 * vec2(hash(cell + 3.1 + seed), hash(cell + 7.7 + seed))) / cells;
+      float life = fract(t / (3.0 + 4.0 * hash(cell + 5.3 + seed)) + h * 7.0);
       float e = sin(PI * life);
       e *= e;
       if (e < 0.01) continue;
-      float size = (0.012 + 0.022 * hash(cell + 1.3)) * (0.5 + 0.5 * e);
+      float size = (0.07 + 0.13 * hash(cell + 1.3 + seed)) / cells * (0.5 + 0.5 * e);
       vec2 d = rot(life * 1.2 + h * 6.28) * (uv - sp);
       if (dot(d, d) > size * size * 9.0) continue;
-      stars += prism(d, size) * e;
+      acc += prism(d, size) * e;
     }
   }
-  stars = clamp(stars, 0.0, 1.0);
-  bg = mix(mix(bg, vec3(0.32, 0.33, 0.38), stars), mix(bg, vec3(1.0), stars), u_dark);
+  return clamp(acc, 0.0, 1.0);
+}
 
-  // Soft contact shadow in light mode, faint silver glow in dark mode
-  float halo = (1.0 - smoothstep(0.0, 0.04, d0)) * (1.0 - alpha);
-  bg = mix(bg, bg * 0.86, halo * (1.0 - u_dark));
-  bg += halo * 0.05 * u_dark;
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_res.y;
+  float t = u_time;
 
-  // ── Surface ──
+  // ── Field ──
+  vec2 tex = gl_FragCoord.xy / u_res * u_fieldRes;
+  vec2 c = fieldAt(tex);
+  vec2 ex = fieldAt(tex + vec2(1.0, 0.0)) - fieldAt(tex - vec2(1.0, 0.0));
+  vec2 ey = fieldAt(tex + vec2(0.0, 1.0)) - fieldAt(tex - vec2(0.0, 1.0));
+  vec2 gN = 0.5 * vec2(ex.x, ey.x);   // narrow field gradient, per texel
+  vec2 gW = 0.5 * vec2(ex.y, ey.y);   // wide field gradient, per texel
+  float aa = length(gN) * u_fieldRes.y / u_res.y * 0.75 + 1e-3;
+  float alpha = smoothstep(T - aa, T + aa, c.x);
+
+  // ── Background: plain studio white / black with a soft vignette and stars ──
+  vec2 fromCentre = uv - vec2(0.5 * u_res.x / u_res.y, 0.55);
+  float vig = smoothstep(0.2, 1.1, length(fromCentre));
+  vec3 bg = mix(mix(vec3(0.965, 0.965, 0.972), vec3(0.86, 0.865, 0.885), vig), mix(vec3(0.045, 0.045, 0.058), vec3(0.008, 0.008, 0.012), vig), u_dark);
+  vec3 st = stars(uv, 6.0, 0.4, 0.0, t);
+  bg = mix(mix(bg, vec3(0.32, 0.33, 0.38), st), mix(bg, vec3(1.0), st), u_dark);
+  // Soft shadow of the ink on the page (light), faint silver glow (dark)
+  float halo = smoothstep(0.0, 6.0, c.y) * (1.0 - alpha);
+  bg = mix(bg, bg * 0.88, halo * (1.0 - u_dark));
+  bg += halo * 0.04 * u_dark;
+
+  // ── Ink surface ──
   vec3 col = bg;
-  if (d0 < px) {
-    // Bisection between the centre plane (inside) and ZMAX (outside)
-    float lo = 0.0;
-    float hi = ZMAX;
-    for (int k = 0; k < 12; k++) {
-      float mid = 0.5 * (lo + hi);
-      if (scene(vec3(uv, mid), false, grad) < 0.0) lo = mid; else hi = mid;
-    }
-    scene(vec3(uv, lo), true, grad);
-    vec3 n = normalize(grad);
-    // On a sphere or a neck, the height is at least the distance to the silhouette
-    // edge. Much lower means a pit (e.g. a tail curled back into its drop): fill it
-    // with liquid instead of showing a dark hole
-    float pit = 0.8 * (1.0 - smoothstep(0.35, 0.85, lo / max(-d0, 1e-4)));
-    n = normalize(mix(n, vec3(0.0, 0.0, 1.0), pit * smoothstep(px, 4.0 * px, -d0)));
-    col = mix(bg, chrome(n, t, u_dark), alpha);
+  if (alpha > 0.0) {
+    // Dome: a saturating profile of the smooth wide field (round edges, calm middle).
+    // Rim: a quarter circle over the narrow field, only where the ink is thin (drops,
+    // streams, outlines), since inside pools the narrow field shows each particle.
+    float interior = smoothstep(8.0, 16.0, c.y);
+    float e = clamp((c.x - T) / W, 0.03, 1.0);
+    float slope = (1.0 - e) / sqrt(1.0 - (1.0 - e) * (1.0 - e));
+    vec2 g = ${RIM_HEIGHT.toFixed(2)} * u_spacing * slope * gN / W * (1.0 - interior);
+    g += ${DOME.toFixed(2)} * u_spacing / DOME_SOFT * exp(-c.y / DOME_SOFT) * gW;
+    // Slow swell across the pools so wide areas catch moving reflections
+    vec2 q = uv * 3.0;
+    float a1 = 3.1 * q.x + 1.7 * sin(2.3 * q.y + 0.2 * t);
+    float a2 = 2.7 * q.y - 1.3 * sin(1.9 * q.x - 0.15 * t);
+    vec2 swell = vec2(3.1 * cos(a1) + 2.47 * cos(1.9 * q.x - 0.15 * t) * cos(a2), 3.91 * cos(2.3 * q.y + 0.2 * t) * cos(a1) + 2.7 * cos(a2));
+    g += ${SWELL.toFixed(2)} * swell / 6.0 * smoothstep(4.0, 14.0, c.y);
+    vec3 n = normalize(vec3(-g, 1.0));
+    vec3 ink = chrome(n, t, u_dark);
+    ink = mix(ink, vec3(1.0), stars(uv, 9.0, 0.25, 17.0, t * 1.3));   // glints on the metal
+    col = mix(bg, ink, alpha);
   }
-
-  // Glints on the chrome, near each ball's highlight
-  vec3 glint = vec3(0.0);
-  for (int i = 0; i < N; i++) {
-    float fi = float(i);
-    float r = u_blobs[i].z;
-    float life = fract(t / (2.6 + fi * 0.37) + fi * 0.13);
-    float e = sin(PI * life);
-    e = e * e * e;
-    if (e < 0.02) continue;
-    vec2 d = rot(life * 0.9) * (uv - (u_blobs[i].xy + vec2(-0.32, 0.38) * r));
-    float size = r * 0.28 * (0.6 + 0.4 * e);
-    if (dot(d, d) > size * size * 9.0) continue;
-    glint += prism(d, size) * e;
-  }
-  col = mix(col, vec3(1.0), clamp(glint, 0.0, 1.0));
 
   gl_FragColor = vec4(col, 1.0);
 }
@@ -311,355 +355,376 @@ const compile = (gl, type, source) => {
   return shader
 }
 
+const link = (gl, vertex, fragment) => {
+  const program = gl.createProgram()
+  const vs = compile(gl, gl.VERTEX_SHADER, vertex)
+  const fs = compile(gl, gl.FRAGMENT_SHADER, fragment)
+  gl.attachShader(program, vs)
+  gl.attachShader(program, fs)
+  gl.bindAttribLocation(program, 0, 'a_pos')
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`Chrome program: ${gl.getProgramInfoLog(program)}`)
+  gl.deleteShader(vs)
+  gl.deleteShader(fs)
+  return program
+}
+
+// WebGL2 with float render targets, else WebGL1 with half floats
+const createContext = (canvas) => {
+  const attrs = { antialias: false, alpha: false, depth: false, powerPreference: 'low-power' }
+  const gl2 = canvas.getContext('webgl2', attrs)
+  if (gl2) {
+    if (!gl2.getExtension('EXT_color_buffer_float') && !gl2.getExtension('EXT_color_buffer_half_float')) {
+      throw new Error('No renderable half-float textures')
+    }
+    return { gl: gl2, internal: gl2.RGBA16F, type: gl2.HALF_FLOAT }
+  }
+  const gl = canvas.getContext('webgl', attrs)
+  if (!gl) throw new Error('WebGL unavailable')
+  const half = gl.getExtension('OES_texture_half_float')
+  gl.getExtension('EXT_color_buffer_half_float')
+  if (!half) throw new Error('No half-float textures')
+  return { gl, internal: gl.RGBA, type: half.HALF_FLOAT_OES }
+}
+
 /**
- * Starts the background on `canvas`. Throws if WebGL is unavailable.
+ * Starts the background on `canvas`. Throws if WebGL (with half floats) is unavailable.
  * @param {HTMLCanvasElement} canvas
- * @param {typeof import('matter-js')} Matter
  * @param {{ reduceMotion?: boolean, resolutionScale?: number }} [options]
  */
-export function startChromeEngine(canvas, Matter, options = {}) {
+export function startChromeEngine(canvas, options = {}) {
   const { reduceMotion = false, resolutionScale = 0.75 } = options
   const root = document.documentElement
   const isDark = () => root.classList.contains('dark')
 
   // ── WebGL ──
-  const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' })
-  if (!gl) throw new Error('WebGL unavailable')
-  const vs = compile(gl, gl.VERTEX_SHADER, VERTEX)
-  const fs = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT)
-  const program = gl.createProgram()
-  gl.attachShader(program, vs)
-  gl.attachShader(program, fs)
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`Chrome program: ${gl.getProgramInfoLog(program)}`)
-  gl.useProgram(program)
-
-  const buffer = gl.createBuffer()
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-  const aPos = gl.getAttribLocation(program, 'a_pos')
-  gl.enableVertexAttribArray(aPos)
-  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0)
-
+  const { gl, internal, type } = createContext(canvas)
+  const splat = link(gl, SPLAT_VERTEX, SPLAT_FRAGMENT)
+  const screen = link(gl, SCREEN_VERTEX, SCREEN_FRAGMENT)
+  const su = {
+    view: gl.getUniformLocation(splat, 'u_view'),
+    size: gl.getUniformLocation(splat, 'u_size'),
+    inner: gl.getUniformLocation(splat, 'u_inner'),
+  }
   const u = {
-    res: gl.getUniformLocation(program, 'u_res'),
-    time: gl.getUniformLocation(program, 'u_time'),
-    dark: gl.getUniformLocation(program, 'u_dark'),
-    blobs: gl.getUniformLocation(program, 'u_blobs'),
-    dir: gl.getUniformLocation(program, 'u_dir'),
-    trail: gl.getUniformLocation(program, 'u_trail'),
-    lobes: gl.getUniformLocation(program, 'u_lobes'),
-    reach: gl.getUniformLocation(program, 'u_reach'),
-    drops: gl.getUniformLocation(program, 'u_drops'),
-    smooth: gl.getUniformLocation(program, 'u_smooth'),
+    field: gl.getUniformLocation(screen, 'u_field'),
+    fieldRes: gl.getUniformLocation(screen, 'u_fieldRes'),
+    res: gl.getUniformLocation(screen, 'u_res'),
+    time: gl.getUniformLocation(screen, 'u_time'),
+    dark: gl.getUniformLocation(screen, 'u_dark'),
+    spacing: gl.getUniformLocation(screen, 'u_spacing'),
+  }
+  const maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]
+
+  const triangle = gl.createBuffer()
+  gl.bindBuffer(gl.ARRAY_BUFFER, triangle)
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+  const points = gl.createBuffer()
+  gl.enableVertexAttribArray(0)
+
+  const fieldTex = gl.createTexture()
+  const fbo = gl.createFramebuffer()
+  let fieldW = 1
+  let fieldH = 1
+  const allocateField = () => {
+    fieldW = Math.max(1, Math.floor(canvas.width * FIELD_SCALE))
+    fieldH = Math.max(1, Math.floor(canvas.height * FIELD_SCALE))
+    gl.bindTexture(gl.TEXTURE_2D, fieldTex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, fieldW, fieldH, 0, gl.RGBA, type, null)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fieldTex, 0)
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Half-float field not renderable')
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
 
-  // ── Physics ──
-  const { Engine, Bodies, Body, Composite, Constraint } = Matter
-  const engine = Engine.create({ gravity: { x: 0, y: 0, scale: 0 }, positionIterations: 8, velocityIterations: 6 })
+  // ── Fluid state (css px, y down) ──
+  let w = 0
+  let h = 0
+  let H = 1
+  let n = 0
+  let x, y, vx, vy, px, py, hx, hy, rest, cellOf, cellStart, sorted, posData
+  let cols = 1
+  let rows = 1
+  let M = 0 // off-screen margin, px
 
-  let w = window.innerWidth
-  let h = window.innerHeight
-  const startT = 12
-
-  const blobs = Array.from({ length: N }, (_, i) => {
-    const r = blobRadiusUv(i) * h
-    const p = wanderTarget(i, startT, w, h)
-    const body = Bodies.circle(p.x, p.y, r * COLLISION_SCALE, {
-      frictionAir: AIR,
-      friction: 0,
-      frictionStatic: 0,
-      restitution: 0.3,
-    })
-    return { body, r }
-  })
-  Composite.add(engine.world, blobs.map((b) => b.body))
-
-  const trails = blobs.map(({ body }) => {
-    let prev = body
-    return TRAIL_SCALE.map(() => {
-      const node = Bodies.circle(body.position.x, body.position.y + 1, 2, {
-        frictionAir: TRAIL_AIR,
-        collisionFilter: { group: -1, category: 0x0002, mask: 0 },
-      })
-      Body.setMass(node, body.mass * TRAIL_MASS)
-      // Rest length ~0: at rest the tail folds back into its blob, speed stretches it out
-      const link = Constraint.create({ bodyA: prev, bodyB: node, length: 1, stiffness: TRAIL_STIFFNESS, damping: TRAIL_DAMPING })
-      Composite.add(engine.world, [node, link])
-      prev = node
-      return node
-    })
-  })
-
-  const ghost = (x, y) => {
-    const node = Bodies.circle(x, y, 2, { frictionAir: 0.01, collisionFilter: { group: -1, category: 0x0002, mask: 0 } })
-    Composite.add(engine.world, node)
-    return node
-  }
-
-  // Arms: a mid point and a tip per arm, each springing to a point that circles the blob
-  const lobes = blobs.map(({ body, r }, i) =>
-    LOBE_SCALE.map((scale, j) => {
-      const phase = i * 2.4 + j * Math.PI * 0.9
-      const x = body.position.x + r * 2 * Math.cos(phase)
-      const y = body.position.y + r * 2 * Math.sin(phase)
-      // Each arm circles at its own pace, some one way, some the other
-      return { mid: ghost(x, y), body: ghost(x, y), scale, phase, spin: (j ? -1 : 1) * (0.16 + 0.05 * (i % 3)) }
-    }),
-  )
-
-  // Free droplets: each drifts around a host blob, melting into it and pulling away
-  const drops = Array.from({ length: DROPS }, (_, k) => {
-    const host = blobs[(k * 3) % N]
-    const phase = k * 2.1 + 0.7
-    return {
-      host,
-      body: ghost(host.body.position.x + host.r * 3 * Math.cos(phase), host.body.position.y + host.r * 3 * Math.sin(phase)),
-      radius: DROP_RADIUS[0] + (DROP_RADIUS[1] - DROP_RADIUS[0]) * (0.5 + 0.5 * Math.sin(k * 4.3)),
-      phase,
-      spin: (k % 2 ? -1 : 1) * (0.12 + 0.03 * (k % 4)),
+  const build = () => {
+    w = window.innerWidth
+    h = window.innerHeight
+    // Big screens: widen the particles rather than multiply them
+    H = H_SCALE * h
+    const lay = () => {
+      M = WIDE * SPACING * H
+      return layInk(w, h, SPACING * H, M)
     }
-  })
-
-  let walls = []
-  const buildWalls = () => {
-    if (walls.length) Composite.remove(engine.world, walls)
-    const t = 400
-    walls = [
-      Bodies.rectangle(w / 2, -t / 2, w + t * 2, t, { isStatic: true }),
-      Bodies.rectangle(w / 2, h + t / 2, w + t * 2, t, { isStatic: true }),
-      Bodies.rectangle(-t / 2, h / 2, t, h + t * 2, { isStatic: true }),
-      Bodies.rectangle(w + t / 2, h / 2, t, h + t * 2, { isStatic: true }),
-    ]
-    Composite.add(engine.world, walls)
+    let homes = lay()
+    for (let k = 0; k < 4 && homes.length / 2 > MAX_PARTICLES; k++) {
+      H *= Math.sqrt(homes.length / 2 / MAX_PARTICLES) * 1.02
+      homes = lay()
+    }
+    n = homes.length / 2
+    x = new Float32Array(n)
+    y = new Float32Array(n)
+    vx = new Float32Array(n)
+    vy = new Float32Array(n)
+    px = new Float32Array(n)
+    py = new Float32Array(n)
+    hx = new Float32Array(n)
+    hy = new Float32Array(n)
+    rest = new Float32Array(n).fill(HOME_DELAY[1])
+    for (let i = 0; i < n; i++) {
+      hx[i] = x[i] = homes[i * 2]
+      hy[i] = y[i] = homes[i * 2 + 1]
+    }
+    cols = Math.ceil((w + 2 * M) / H) + 1
+    rows = Math.ceil((h + 2 * M) / H) + 1
+    cellOf = new Int32Array(n)
+    cellStart = new Int32Array(cols * rows + 1)
+    sorted = new Int32Array(n)
+    posData = new Float32Array(n * 2)
+    gl.bindBuffer(gl.ARRAY_BUFFER, points)
+    gl.bufferData(gl.ARRAY_BUFFER, Math.max(8, posData.byteLength), gl.DYNAMIC_DRAW)
   }
 
-  // px/s² → matter.js force (velocity += force / mass × dt², dt in ms)
-  const accelerate = (body, ax, ay) => {
-    Body.applyForce(body, body.position, { x: body.mass * ax * 1e-6, y: body.mass * ay * 1e-6 })
+  const buildGrid = () => {
+    cellStart.fill(0)
+    for (let i = 0; i < n; i++) {
+      const cx = Math.min(cols - 1, Math.max(0, Math.floor((x[i] + M) / H)))
+      const cy = Math.min(rows - 1, Math.max(0, Math.floor((y[i] + M) / H)))
+      const c = cy * cols + cx
+      cellOf[i] = c
+      cellStart[c + 1]++
+    }
+    for (let c = 0; c < cols * rows; c++) cellStart[c + 1] += cellStart[c]
+    const fill = cellStart.slice(0, cols * rows)
+    for (let i = 0; i < n; i++) sorted[fill[cellOf[i]]++] = i
   }
 
-  const pointer = { x: 0, y: 0, hover: false, held: false, vx: 0, vy: 0 }
+  // Double density relaxation: pressure pushes crowded ink apart, the negative pressure
+  // at the surface pulls it together (surface tension), near-pressure keeps spacing
+  const relax = () => {
+    const H2 = H * H
+    for (let i = 0; i < n; i++) {
+      const c = cellOf[i]
+      const cx = c % cols
+      const cy = (c - cx) / cols
+      const x0 = Math.max(0, cx - 1)
+      const x1 = Math.min(cols - 1, cx + 1)
+      const y0 = Math.max(0, cy - 1)
+      const y1 = Math.min(rows - 1, cy + 1)
+      const xi = x[i]
+      const yi = y[i]
+
+      let rho = 0
+      let rhoNear = 0
+      for (let gy = y0; gy <= y1; gy++) {
+        for (let gx = x0; gx <= x1; gx++) {
+          const cell = gy * cols + gx
+          for (let k = cellStart[cell]; k < cellStart[cell + 1]; k++) {
+            const j = sorted[k]
+            if (j === i) continue
+            const dx = x[j] - xi
+            const dy = y[j] - yi
+            const d2 = dx * dx + dy * dy
+            if (d2 >= H2) continue
+            const q = 1 - Math.sqrt(d2) / H
+            rho += q * q
+            rhoNear += q * q * q
+          }
+        }
+      }
+
+      const P = STIFFNESS * (rho - REST_DENSITY)
+      const PNear = NEAR_STIFFNESS * rhoNear
+      let mx = 0
+      let my = 0
+      for (let gy = y0; gy <= y1; gy++) {
+        for (let gx = x0; gx <= x1; gx++) {
+          const cell = gy * cols + gx
+          for (let k = cellStart[cell]; k < cellStart[cell + 1]; k++) {
+            const j = sorted[k]
+            if (j === i) continue
+            const dx = x[j] - xi
+            const dy = y[j] - yi
+            const d2 = dx * dx + dy * dy
+            if (d2 >= H2 || d2 < 1e-6) continue
+            const d = Math.sqrt(d2)
+            const q = 1 - d / H
+            const D = (P * q + PNear * q * q) * H * 0.5
+            const ux = (dx / d) * D
+            const uy = (dy / d) * D
+            x[j] += ux
+            y[j] += uy
+            mx -= ux
+            my -= uy
+          }
+        }
+      }
+      x[i] += mx
+      y[i] += my
+    }
+  }
+
+  // ── Pointer ──
+  const pointer = { x: 0, y: 0, active: false, vx: 0, vy: 0 }
   let lastPointer = null
-  // 0 = free, 1 = fully gathered; eased so blobs sink into / come out of each other gently
-  let grip = 0
-  let sinceRelease = Infinity // s
-  const collisionScale = blobs.map(() => COLLISION_SCALE)
 
-  const updateGrip = (dt) => {
-    // Pointer velocity in px/s, smoothed over a few steps (pointer events come in bursts)
-    if (lastPointer) {
-      pointer.vx += ((pointer.x - lastPointer.x) / dt - pointer.vx) * 0.3
-      pointer.vy += ((pointer.y - lastPointer.y) / dt - pointer.vy) * 0.3
+  const step = () => {
+    // Pointer velocity in px per step, smoothed (events come in bursts)
+    if (pointer.active && lastPointer) {
+      pointer.vx += (pointer.x - lastPointer.x - pointer.vx) * 0.4
+      pointer.vy += (pointer.y - lastPointer.y - pointer.vy) * 0.4
+    } else {
+      pointer.vx = 0
+      pointer.vy = 0
     }
-    lastPointer = { x: pointer.x, y: pointer.y }
+    lastPointer = pointer.active ? { x: pointer.x, y: pointer.y } : null
 
-    sinceRelease = pointer.held ? 0 : sinceRelease + dt
-    grip += ((pointer.held ? 1 : 0) - grip) * (1 - Math.exp(-dt * GRIP_RATE))
-    const target = COLLISION_SCALE + (COLLISION_SCALE_HELD - COLLISION_SCALE) * grip
-    blobs.forEach(({ body }, i) => {
-      const k = target / collisionScale[i]
-      if (Math.abs(k - 1) < 0.004) return
-      Body.scale(body, k, k)
-      collisionScale[i] = target
-    })
-  }
-
-  // Spring a ghost node to (x, y) and damp its velocity towards its owner's
-  const pullTo = (node, owner, x, y, k) => {
-    accelerate(
-      node,
-      k * (x - node.position.x) + LOBE_MATCH * (owner.velocity.x - node.velocity.x) * 60,
-      k * (y - node.position.y) + LOBE_MATCH * (owner.velocity.y - node.velocity.y) * 60,
-    )
-  }
-
-  const applyForces = (t) => {
-    drops.forEach((drop) => {
-      const { body, r } = drop.host
-      const angle = drop.phase + t * drop.spin
-      const breath = 0.5 + 0.5 * Math.sin(t * 0.23 + drop.phase * 2.3)
-      const reach = r * (DROP_REACH[0] + (DROP_REACH[1] - DROP_REACH[0]) * breath) * (1 - 0.8 * grip)
-      pullTo(drop.body, body, body.position.x + reach * Math.cos(angle), body.position.y + reach * Math.sin(angle), 5)
-    })
-
-    blobs.forEach(({ body, r }, i) => {
-      const p = body.position
-
-      // Arms: circle the blob, curl and breathe; drawn back in under the magnet
-      lobes[i].forEach((lobe, j) => {
-        const angle = lobe.phase + t * lobe.spin
-        const breath = 0.5 + 0.5 * Math.sin(t * (0.29 + 0.07 * j) + lobe.phase * 1.7)
-        const reach = r * (LOBE_REACH[0] + (LOBE_REACH[1] - LOBE_REACH[0]) * breath) * (1 - 0.85 * grip)
-        const curl = 0.7 * Math.sin(t * 0.37 + lobe.phase)
-        pullTo(lobe.mid, body, p.x + reach * 0.55 * Math.cos(angle - curl), p.y + reach * 0.55 * Math.sin(angle - curl), LOBE_SPRING)
-        pullTo(lobe.body, body, p.x + reach * Math.cos(angle), p.y + reach * Math.sin(angle), TIP_SPRING)
-      })
-
-      if (!pointer.held) {
-        const target = wanderTarget(i, t, w, h)
-        accelerate(body, (target.x - p.x) * WANDER, (target.y - p.y) * WANDER)
-      }
-
-      for (let j = i + 1; j < N; j++) {
-        const o = blobs[j]
-        const dx = o.body.position.x - p.x
-        const dy = o.body.position.y - p.y
-        const d = Math.hypot(dx, dy) || 1
-        const range = (r + o.r) * COHESION_RANGE
-        if (d > range) continue
-        const a = COHESION * h * (1 - d / range) * Math.min(1, sinceRelease / COHESION_RECOVERY)
-        accelerate(body, (dx / d) * a, (dy / d) * a)
-        accelerate(o.body, (-dx / d) * a, (-dy / d) * a)
-      }
-
-      const dx = pointer.x - p.x
-      const dy = pointer.y - p.y
-      if (pointer.held) {
-        // Spring to the pointer + velocity matching: follows the mouse closely, no wobble
-        let ax = MAGNET_K * dx + MAGNET_MATCH * (pointer.vx - body.velocity.x * 60)
-        let ay = MAGNET_K * dy + MAGNET_MATCH * (pointer.vy - body.velocity.y * 60)
-        const a = Math.hypot(ax, ay)
-        const max = MAGNET_MAX * h
-        if (a > max) {
-          ax *= max / a
-          ay *= max / a
-        }
-        accelerate(body, ax, ay)
-      } else if (pointer.hover) {
-        const d = Math.hypot(dx, dy) || 1
-        if (d < HOVER_RANGE * h) {
-          const a = HOVER * h * (1 - d / (HOVER_RANGE * h))
-          accelerate(body, (dx / d) * a, (dy / d) * a)
+    const R = PUSH_RADIUS * h
+    const R2 = R * R
+    const maxSpeed = MAX_SPEED * H
+    for (let i = 0; i < n; i++) {
+      let ax = HOME * (hx[i] - x[i])
+      let ay = HOME * (hy[i] - y[i])
+      let ivx = vx[i]
+      let ivy = vy[i]
+      if (pointer.active) {
+        const dx = x[i] - pointer.x
+        const dy = y[i] - pointer.y
+        const d2 = dx * dx + dy * dy
+        if (d2 < R2 && d2 > 1e-6) {
+          rest[i] = 0
+          const d = Math.sqrt(d2)
+          const f = 1 - d / R
+          ax += (PUSH * H * f * dx) / d
+          ay += (PUSH * H * f * dy) / d
+          ivx += (pointer.vx - ivx) * DRAG * f
+          ivy += (pointer.vy - ivy) * DRAG * f
         }
       }
+      ivx = (ivx + ax) * DAMPING
+      ivy = (ivy + ay) * DAMPING
+      const sp = Math.hypot(ivx, ivy)
+      if (sp > maxSpeed) {
+        ivx *= maxSpeed / sp
+        ivy *= maxSpeed / sp
+      }
+      px[i] = x[i]
+      py[i] = y[i]
+      x[i] += ivx
+      y[i] += ivy
+    }
 
-      if (body.speed > MAX_SPEED) Body.setVelocity(body, { x: (body.velocity.x / body.speed) * MAX_SPEED, y: (body.velocity.y / body.speed) * MAX_SPEED })
-      body.frictionAir = pointer.held ? AIR_HELD : AIR
-    })
+    buildGrid()
+    relax()
+
+    const [d0, d1] = HOME_DELAY
+    for (let i = 0; i < n; i++) {
+      if (rest[i] < d1) rest[i]++
+      const r = Math.min(1, Math.max(0, (rest[i] - d0) / (d1 - d0)))
+      const k = HOME_PULL * r * r * (3 - 2 * r)
+      x[i] += (hx[i] - x[i]) * k
+      y[i] += (hy[i] - y[i]) * k
+      x[i] = Math.min(w + M - 1, Math.max(1 - M, x[i]))
+      y[i] = Math.min(h + M - 1, Math.max(1 - M, y[i]))
+      vx[i] = x[i] - px[i]
+      vy[i] = y[i] - py[i]
+    }
   }
 
-  // ── Uniform upload ──
-  const blobData = new Float32Array(N * 4)
-  const dirData = new Float32Array(N * 2)
-  const trailData = new Float32Array(T * 3)
-  const lobeData = new Float32Array(N * LOBES * 4)
-  const dropData = new Float32Array(DROPS * 3)
-  const reachData = new Float32Array(N)
+  // ── Render ──
   let dark = isDark() ? 1 : 0
 
   const draw = (t) => {
-    blobs.forEach(({ body, r }, i) => {
-      // matter.js px (y down, velocity per 1/60 s) → uv (height = 1, y up, per second)
-      const vx = (body.velocity.x * 60) / h
-      const vy = (-body.velocity.y * 60) / h
-      const speed = Math.hypot(vx, vy)
-      blobData[i * 4] = body.position.x / h
-      blobData[i * 4 + 1] = 1 - body.position.y / h
-      blobData[i * 4 + 2] = r / h
-      blobData[i * 4 + 3] = 1 + Math.min(speed * 0.6, 0.35)
-      dirData[i * 2] = speed > 1e-4 ? vx / speed : 1
-      dirData[i * 2 + 1] = speed > 1e-4 ? vy / speed : 0
-      // Bounding radius (px) of everything drawn for this blob
-      let reach = r * 1.4
-      const grow = (q, rq) => {
-        reach = Math.max(reach, Math.hypot(q.x - body.position.x, q.y - body.position.y) + rq)
-      }
-      trails[i].forEach((node, k) => grow(node.position, r * TRAIL_SCALE[k]))
-      lobes[i].forEach((lobe) => {
-        grow(lobe.body.position, r * lobe.scale)
-        grow(lobe.mid.position, r * NECK_RADIUS)
-      })
-      reachData[i] = reach / h
-      trails[i].forEach((node, k) => {
-        const o = (i * TRAIL_SCALE.length + k) * 3
-        trailData[o] = node.position.x / h
-        trailData[o + 1] = 1 - node.position.y / h
-        trailData[o + 2] = (r * TRAIL_SCALE[k]) / h
-      })
-      lobes[i].forEach((lobe, j) => {
-        const o = (i * LOBES + j) * 4
-        lobeData[o] = lobe.body.position.x / h
-        lobeData[o + 1] = 1 - lobe.body.position.y / h
-        lobeData[o + 2] = lobe.mid.position.x / h
-        lobeData[o + 3] = 1 - lobe.mid.position.y / h
-      })
-    })
+    for (let i = 0; i < n; i++) {
+      posData[i * 2] = x[i]
+      posData[i * 2 + 1] = y[i]
+    }
+    const spacingTex = SPACING * H * (fieldH / h)
+    const size = Math.min(2 * WIDE * spacingTex, maxPoint)
+
+    // 1. Splat the particles into the field
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+    gl.viewport(0, 0, fieldW, fieldH)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE)
+    gl.useProgram(splat)
+    gl.bindBuffer(gl.ARRAY_BUFFER, points)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, posData)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    gl.uniform2f(su.view, w, h)
+    gl.uniform1f(su.size, size)
+    gl.uniform1f(su.inner, Math.min(1, (NARROW * spacingTex) / (size / 2)))
+    gl.drawArrays(gl.POINTS, 0, n)
+    gl.disable(gl.BLEND)
+
+    // 2. Shade the field as liquid chrome
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, canvas.width, canvas.height)
+    gl.useProgram(screen)
+    gl.bindBuffer(gl.ARRAY_BUFFER, triangle)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, fieldTex)
+    gl.uniform1i(u.field, 0)
+    gl.uniform2f(u.fieldRes, fieldW, fieldH)
     gl.uniform2f(u.res, canvas.width, canvas.height)
     gl.uniform1f(u.time, t)
     gl.uniform1f(u.dark, dark)
-    gl.uniform1f(u.smooth, SMOOTH + (SMOOTH_HELD - SMOOTH) * grip)
-    gl.uniform4fv(u.blobs, blobData)
-    gl.uniform2fv(u.dir, dirData)
-    gl.uniform3fv(u.trail, trailData)
-    gl.uniform4fv(u.lobes, lobeData)
-    drops.forEach((drop, k) => {
-      dropData[k * 3] = drop.body.position.x / h
-      dropData[k * 3 + 1] = 1 - drop.body.position.y / h
-      dropData[k * 3 + 2] = drop.radius
-    })
-    gl.uniform3fv(u.drops, dropData)
-    gl.uniform1fv(u.reach, reachData)
+    gl.uniform1f(u.spacing, spacingTex)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
   const resize = () => {
+    const prevW = w
     const prevH = h
-    w = window.innerWidth
-    h = window.innerHeight
     const scale = Math.min(window.devicePixelRatio || 1, 1.5) * resolutionScale
-    canvas.width = Math.floor(w * scale)
-    canvas.height = Math.floor(h * scale)
-    gl.viewport(0, 0, canvas.width, canvas.height)
-    // Radii follow the viewport height
-    if (prevH !== h) {
-      const k = h / prevH
-      blobs.forEach((b) => {
-        Body.scale(b.body, k, k)
-        b.r *= k
-      })
-    }
-    buildWalls()
+    canvas.width = Math.max(1, Math.floor(window.innerWidth * scale))
+    canvas.height = Math.max(1, Math.floor(window.innerHeight * scale))
+    allocateField()
+    // Lay the ink out again on a real layout change; mobile toolbars only nudge the height
+    if (window.innerWidth !== prevW || Math.abs(window.innerHeight - prevH) > prevH * 0.15) build()
+    else h = window.innerHeight
   }
 
-  // ── Pointer ──
   const onPointerMove = (e) => {
     pointer.x = e.clientX
     pointer.y = e.clientY
-    pointer.hover = e.pointerType === 'mouse'
+    pointer.active = true
   }
-  const onPointerDown = (e) => {
-    if (e.button !== 0) return
-    pointer.x = e.clientX
-    pointer.y = e.clientY
-    pointer.held = true
+  const onPointerEnd = (e) => {
+    // A finger lifted no longer touches the ink; a mouse still hovers
+    if (e.pointerType !== 'mouse') pointer.active = false
   }
-  const onPointerUp = () => { pointer.held = false }
   const onPointerLeave = () => {
-    pointer.hover = false
-    pointer.held = false
+    pointer.active = false
   }
 
-  // ── Loop: fixed 60 Hz physics, one render per frame ──
+  // ── Loop: fixed 60 Hz physics (at most 2 steps per frame), one render per frame ──
   const STEP = 1000 / 60
+  const startT = 12
   const startNow = performance.now()
   let last = startNow
   let acc = 0
   let frame = 0
-  const stats = { frames: 0, frameMs: 0 }
+  const stats = { frames: 0, frameMs: 0, stepMs: 0 }
 
   const loop = (now) => {
     const elapsed = now - last
-    acc += Math.min(100, elapsed)
     last = now
-    const t = startT + (now - startNow) / 1000
+    acc = Math.min(acc + elapsed, STEP * 2)
     while (acc >= STEP) {
-      updateGrip(STEP / 1000)
-      applyForces(t)
-      Engine.update(engine, STEP)
+      const s0 = performance.now()
+      step()
+      stats.stepMs = stats.stepMs * 0.9 + (performance.now() - s0) * 0.1
       acc -= STEP
     }
-    draw(t)
+    draw(startT + (now - startNow) / 1000)
     stats.frames++
     stats.frameMs = stats.frameMs * 0.9 + elapsed * 0.1
     frame = requestAnimationFrame(loop)
@@ -681,41 +746,55 @@ export function startChromeEngine(canvas, Matter, options = {}) {
   if (reduceMotion) {
     draw(startT)
   } else {
-    window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('pointerup', onPointerUp)
-    window.addEventListener('pointercancel', onPointerUp)
-    window.addEventListener('blur', onPointerUp)
+    window.addEventListener('pointermove', onPointerMove, { passive: true })
+    window.addEventListener('pointerdown', onPointerMove, { passive: true })
+    window.addEventListener('pointerup', onPointerEnd, { passive: true })
+    window.addEventListener('pointercancel', onPointerEnd, { passive: true })
+    window.addEventListener('blur', onPointerLeave)
     root.addEventListener('pointerleave', onPointerLeave)
     frame = requestAnimationFrame(loop)
   }
 
   return {
     // Exposed for tests / tuning
-    engine,
-    blobs,
-    trails,
-    lobes,
-    drops,
+    get count() { return n },
+    get H() { return H },
     pointer,
     stats,
-    kineticEnergy: () => blobs.reduce((sum, { body }) => sum + body.speed * body.speed, 0),
+    step,
+    kineticEnergy() {
+      let e = 0
+      for (let i = 0; i < n; i++) e += vx[i] * vx[i] + vy[i] * vy[i]
+      return e / Math.max(1, n)
+    },
+    /** Mean distance of the ink from where it was laid down, in px */
+    displacement() {
+      let s = 0
+      for (let i = 0; i < n; i++) s += Math.hypot(x[i] - hx[i], y[i] - hy[i])
+      return s / Math.max(1, n)
+    },
+    /** Ink within `r` px of (cx, cy) */
+    inkNear(cx, cy, r) {
+      let k = 0
+      for (let i = 0; i < n; i++) if ((x[i] - cx) ** 2 + (y[i] - cy) ** 2 < r * r) k++
+      return k
+    },
     destroy() {
       cancelAnimationFrame(frame)
       observer.disconnect()
       window.removeEventListener('resize', onResize)
       window.removeEventListener('pointermove', onPointerMove)
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('pointerup', onPointerUp)
-      window.removeEventListener('pointercancel', onPointerUp)
-      window.removeEventListener('blur', onPointerUp)
+      window.removeEventListener('pointerdown', onPointerMove)
+      window.removeEventListener('pointerup', onPointerEnd)
+      window.removeEventListener('pointercancel', onPointerEnd)
+      window.removeEventListener('blur', onPointerLeave)
       root.removeEventListener('pointerleave', onPointerLeave)
-      Engine.clear(engine)
-      Composite.clear(engine.world, false)
-      gl.deleteProgram(program)
-      gl.deleteShader(vs)
-      gl.deleteShader(fs)
-      gl.deleteBuffer(buffer)
+      gl.deleteProgram(splat)
+      gl.deleteProgram(screen)
+      gl.deleteBuffer(triangle)
+      gl.deleteBuffer(points)
+      gl.deleteTexture(fieldTex)
+      gl.deleteFramebuffer(fbo)
     },
   }
 }

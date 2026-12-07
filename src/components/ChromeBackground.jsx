@@ -1,9 +1,9 @@
 "use client"
 import { useEffect, useRef } from 'react'
 
-// 💿 Y2K liquid chrome background. The engine (matter.js physics + one WebGL
-// shader) lives in src/lib/chrome/chromeEngine.js; matter.js is loaded on demand,
-// only when this theme is shown. Falls back to a static gradient on failure.
+// 💿 Y2K liquid chrome ink background. The engine (particle fluid + WebGL) lives in
+// src/lib/chrome/chromeEngine.js and is loaded on demand, only when this theme is
+// shown. Falls back to a static gradient on failure.
 
 const FALLBACK = {
   light: 'radial-gradient(circle at 50% 45%, #f6f6f8 0%, #e9e9ee 60%, #dcdde3 100%)',
@@ -30,10 +30,10 @@ const ChromeBackground = ({ className = '' }) => {
       cleanup = () => observer.disconnect()
     }
 
-    Promise.all([import('matter-js'), import('@/lib/chrome/chromeEngine')])
-      .then(([matterModule, { startChromeEngine }]) => {
+    import('@/lib/chrome/chromeEngine')
+      .then(({ startChromeEngine }) => {
         if (cancelled) return
-        const chrome = startChromeEngine(canvas, matterModule.default ?? matterModule, {
+        const chrome = startChromeEngine(canvas, {
           reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
         })
         cleanup = () => chrome.destroy()
