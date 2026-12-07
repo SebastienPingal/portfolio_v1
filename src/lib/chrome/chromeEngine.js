@@ -36,9 +36,9 @@ const DRAG = 0.22             // share of the pointer's velocity given to the in
 
 // 🎯 Rendering
 const FIELD_SCALE = 0.5       // field texture size / canvas size
-const NARROW = 2              // narrow kernel radius, × rest spacing
+const NARROW = 2.6            // narrow kernel radius, × rest spacing (wide enough to smooth out the particles)
 const WIDE = 5                // wide kernel radius, × rest spacing
-const THRESHOLD = 0.8         // narrow field value at the ink's outline (a lone particle peaks at 1)
+const THRESHOLD = 1.4         // narrow field value at the ink's outline (a lone particle peaks at 1: drops need 2+)
 const RIM_WIDTH = 1.4         // narrow field range over which the rim rounds off
 const RIM_HEIGHT = 1.2        // × rest spacing
 const DOME = 11               // × rest spacing: height of the rounded pools (wide field profile)
@@ -60,18 +60,12 @@ const mulberry32 = (seed) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-const capsuleDist = (px, py, s) => {
-  const bx = s.bx - s.ax
-  const by = s.by - s.ay
-  const t = Math.max(0, Math.min(1, ((px - s.ax) * bx + (py - s.ay) * by) / (bx * bx + by * by || 1)))
-  return Math.hypot(px - s.ax - bx * t, py - s.ay - by * t) - (s.ra + (s.rb - s.ra) * t)
-}
-
 /**
- * Lays the ink out on a hexagonal grid of the given spacing; returns home positions.
- * `margin`: how far past the screen edges ink may lie; `seed` picks the stroke.
+ * Lays the ink out at the given spacing; returns home positions. `seed` picks the stroke.
+ * The ink is laid in rows that follow the stroke's outline (not a fixed grid), so its
+ * edges are smooth curves from the start: the outermost rows sit exactly on them.
  */
-export function layInk(w, h, spacing, margin = 0, seed = 1) {
+export function layInk(w, h, spacing, seed = 1) {
   const rand = mulberry32(seed)
   const between = (lo, hi) => lo + rand() * (hi - lo)
   const sign = () => (rand() < 0.5 ? -1 : 1)
@@ -133,34 +127,72 @@ export function layInk(w, h, spacing, margin = 0, seed = 1) {
     return Math.max(spacing * 0.9, maxR * ends * (1 - pa + pa * Math.sin(2 * Math.PI * pf * t + pp)))
   }
 
-  const segments = []
-  for (let p = 0; p < PARTS; p++) {
-    const [ax, ay] = at(points[p])
-    const [bx, by] = at(points[p + 1])
-    const s = { ax, ay, bx, by, ra: radius(p / PARTS), rb: radius((p + 1) / PARTS) }
-    const r = Math.max(s.ra, s.rb)
-    s.x0 = Math.min(ax, bx) - r
-    s.x1 = Math.max(ax, bx) + r
-    s.y0 = Math.min(ay, by) - r
-    s.y1 = Math.max(ay, by) + r
-    segments.push(s)
+  // Centreline on screen, its radius and unit normal at each vertex
+  const cx0 = []
+  const cy0 = []
+  const rad = []
+  points.forEach((pt, p) => {
+    const [px, py] = at(pt)
+    cx0.push(px)
+    cy0.push(py)
+    rad.push(radius(p / PARTS))
+  })
+  const nx = []
+  const ny = []
+  for (let p = 0; p <= PARTS; p++) {
+    const a = Math.max(0, p - 1)
+    const b = Math.min(PARTS, p + 1)
+    const tx = cx0[b] - cx0[a]
+    const ty = cy0[b] - cy0[a]
+    const l = Math.hypot(tx, ty) || 1
+    nx.push(-ty / l)
+    ny.push(tx / l)
   }
 
-  const inside = (x, y) => {
-    for (const s of segments) {
-      if (x < s.x0 || x > s.x1 || y < s.y0 || y > s.y1) continue
-      if (capsuleDist(x, y, s) < 0) return true
-    }
-    return false
-  }
-
+  // Rows at fractions of the half-width, outermost first, each sampled finely along the
+  // stroke; a sample is kept only if no ink lies closer than `gap` (spatial hash)
+  const gap = spacing * 0.86
+  const cell = gap
+  const grid = new Map()
   const homes = []
-  const rowStep = spacing * 0.866
-  for (let row = 0, y = rowStep / 2 - margin; y < h + margin; row++, y += rowStep) {
-    for (let x = (row % 2 ? spacing / 2 : 0) + spacing / 4 - margin; x < w + margin; x += spacing) {
-      if (inside(x, y)) homes.push(x, y)
+  const tryPlace = (x, y) => {
+    const gx = Math.floor(x / cell)
+    const gy = Math.floor(y / cell)
+    for (let j = gy - 1; j <= gy + 1; j++) {
+      for (let i = gx - 1; i <= gx + 1; i++) {
+        const bucket = grid.get(i * 73856093 + j * 19349663)
+        if (!bucket) continue
+        for (let k = 0; k < bucket.length; k++) {
+          const q = bucket[k]
+          if ((homes[q] - x) ** 2 + (homes[q + 1] - y) ** 2 < gap * gap) return
+        }
+      }
     }
+    const key = gx * 73856093 + gy * 19349663
+    if (!grid.has(key)) grid.set(key, [])
+    grid.get(key).push(homes.length)
+    homes.push(x, y)
   }
+  const half = Math.max(1, Math.round((2 * Math.max(...rad) - spacing) / spacing / 2))
+  const fractions = []
+  for (let k = half; k >= 0; k--) {
+    fractions.push(k / half)
+    if (k) fractions.push(-k / half)
+  }
+  const step = spacing * 0.25
+  fractions.forEach((f) => {
+    for (let p = 0; p < PARTS; p++) {
+      const ox = (r, q) => cx0[q] + nx[q] * f * Math.max(0, r - spacing / 2)
+      const oy = (r, q) => cy0[q] + ny[q] * f * Math.max(0, r - spacing / 2)
+      const ax = ox(rad[p], p)
+      const ay = oy(rad[p], p)
+      const bx = ox(rad[p + 1], p + 1)
+      const by = oy(rad[p + 1], p + 1)
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step))
+      for (let k = 0; k < n; k++) tryPlace(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n)
+    }
+    tryPlace(cx0[PARTS] + nx[PARTS] * f * Math.max(0, rad[PARTS] - spacing / 2), cy0[PARTS] + ny[PARTS] * f * Math.max(0, rad[PARTS] - spacing / 2))
+  })
   return new Float32Array(homes)
 }
 
@@ -468,7 +500,7 @@ export function startChromeEngine(canvas, options = {}) {
     H = H_SCALE * h
     const lay = () => {
       M = WIDE * SPACING * H
-      return layInk(w, h, SPACING * H, M, seed)
+      return layInk(w, h, SPACING * H, seed)
     }
     let homes = lay()
     for (let k = 0; k < 4 && homes.length / 2 > MAX_PARTICLES; k++) {
