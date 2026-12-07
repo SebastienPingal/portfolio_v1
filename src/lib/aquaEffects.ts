@@ -29,7 +29,7 @@ export const AQUA_EFFECT_IDS = AQUA_EFFECTS.map((e) => e.id) as AquaEffectId[]
 export const AQUA_FX_STORAGE_KEY = 'aqua-fx-v2'
 
 // 🎯 What a visitor gets before touching the panel
-export const DEFAULT_AQUA_EFFECTS: AquaEffectId[] = ['gel', 'pills', 'bokeh', 'daycycle', 'orb']
+export const DEFAULT_AQUA_EFFECTS: AquaEffectId[] = ['gel', 'pills', 'bokeh', 'daycycle', 'orb', 'sound']
 export const DEFAULT_AQUA_FX_ATTR = DEFAULT_AQUA_EFFECTS.join(' ')
 
 export const parseAquaEffects = (raw: string | null): AquaEffectId[] =>
