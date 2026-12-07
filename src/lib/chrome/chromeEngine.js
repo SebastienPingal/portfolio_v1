@@ -2,9 +2,11 @@
 //
 // Physics: matter.js. Each blob is a circle body whose collision radius is a bit
 // smaller than its visual radius, so touching blobs fuse into a liquid bridge but
-// never collapse into each other. Tails are collision-less droplets hanging on
-// soft constraints. We only add a few bounded forces: wandering, short-range
-// cohesion, and the pointer (hover = slight pull, held button = magnet).
+// never collapse into each other. Tails are chains of collision-less nodes on soft
+// constraints: they lag behind with their own inertia and are drawn as one tapered
+// stream of liquid. We only add a few bounded forces: wandering, short-range
+// cohesion, and the pointer (hover = slight pull, held button = magnet that springs
+// to the pointer and matches its velocity, so the drop sticks to the mouse).
 //
 // Rendering: one full-screen WebGL fragment shader (no 3D library):
 //   - real 3D spheres (stretched along their velocity) fused by a smooth union, so a
@@ -17,10 +19,10 @@
 // Usage: const chrome = startChromeEngine(canvas, Matter); … chrome.destroy()
 
 export const N = 7
-export const TRAIL_SCALE = [0.6, 0.45, 0.3]
+export const TRAIL_SCALE = [0.8, 0.66, 0.53, 0.41, 0.3, 0.2] // tail radius / blob radius, head → tip
 const T = N * TRAIL_SCALE.length
 
-const SMOOTH = 0.018            // smooth-union radius (uv): how far apart blobs start to bridge
+const SMOOTH = 0.019            // smooth-union radius (uv): how far apart blobs start to bridge
 const SMOOTH_HELD = 0.034       // wider while gathered: valleys fill in, one drop
 const COLLISION_SCALE = 0.8     // collision radius / visual radius
 const COLLISION_SCALE_HELD = 0.4 // blobs sink into each other under the magnet
@@ -30,12 +32,19 @@ const GRIP_RATE = 5             // 1/s: how fast the grip eases in and out
 const WANDER = 0.9              // spring towards each blob's wandering target (1/s²)
 const COHESION = 0.25           // × h, pull between blobs closer than COHESION_RANGE × (r1 + r2)
 const COHESION_RANGE = 1.6
+const COHESION_RECOVERY = 2   // s: cohesion fades back in after a release, so the drop relaxes apart
 const HOVER = 0.5               // × h
 const HOVER_RANGE = 0.3         // × h
-const MAGNET = 3                // × h
-const MAGNET_SOFT = 0.2         // × h: below this distance the magnet fades out (no overshoot)
-const AIR = 0.03                // matter.js frictionAir: calm drift
-const AIR_HELD = 0.08           // thicker liquid while gathered under the magnet
+const MAGNET_K = 110            // 1/s²: spring from each blob to the held pointer
+const MAGNET_MATCH = 12         // 1/s: pulls each blob's velocity towards the pointer's
+const MAGNET_MAX = 9            // × h px/s²: cap, so far blobs fly in without exploding
+const MAX_SPEED = 45            // px per 1/60 s step
+const AIR = 0.018               // matter.js frictionAir: drift, low so motion carries
+const AIR_HELD = 0.01           // damping under the magnet comes from MAGNET_MATCH
+const TRAIL_MASS = 0.05         // each tail node's mass / its blob's: heavy, lagging liquid
+const TRAIL_STIFFNESS = 0.03
+const TRAIL_DAMPING = 0.08
+const TRAIL_AIR = 0.06
 
 export const blobRadiusUv = (i) => 0.06 + 0.025 * Math.sin(i * 3.1 + 1.0)
 
@@ -53,12 +62,13 @@ const FRAGMENT = `
 precision highp float;
 #define N ${N}
 #define T ${T}
+#define K ${TRAIL_SCALE.length}
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_dark;
 uniform vec4 u_blobs[N];   // x, y, r, stretch   (uv: height = 1, y up)
 uniform vec2 u_dir[N];     // unit direction of motion
-uniform vec3 u_trail[T];   // x, y, r
+uniform vec3 u_trail[T];   // x, y, r   (K nodes per blob, head → tip)
 uniform float u_smooth;    // smooth-union radius
 
 const float PI = 3.14159265;
@@ -83,11 +93,29 @@ void addSphere(vec3 p, vec2 c, float r, vec2 dir, float s, inout float sum, inou
   }
 }
 
+// Tapered capsule lying in the z = 0 plane: one segment of a liquid tail
+void addCone(vec3 p, vec2 a, float ra, vec2 b, float rb, inout float sum, inout vec3 gsum, bool wantGrad) {
+  vec2 ba = b - a;
+  float h = clamp(dot(p.xy - a, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
+  vec3 q = vec3(p.xy - a - ba * h, p.z);
+  float len = length(q);
+  float w = exp((mix(ra, rb, h) - len) / SK);
+  sum += w;
+  if (wantGrad) gsum += w * q / max(len, 1e-6);
+}
+
 float scene(vec3 p, bool wantGrad, out vec3 grad) {
   float sum = 0.0;
   vec3 gsum = vec3(0.0);
-  for (int i = 0; i < N; i++) addSphere(p, u_blobs[i].xy, u_blobs[i].z, u_dir[i], u_blobs[i].w, sum, gsum, wantGrad);
-  for (int i = 0; i < T; i++) addSphere(p, u_trail[i].xy, u_trail[i].z, vec2(1.0, 0.0), 1.0, sum, gsum, wantGrad);
+  for (int i = 0; i < N; i++) {
+    addSphere(p, u_blobs[i].xy, u_blobs[i].z, u_dir[i], u_blobs[i].w, sum, gsum, wantGrad);
+    vec3 prev = vec3(u_blobs[i].xy, u_trail[i * K].z);
+    for (int k = 0; k < K; k++) {
+      vec3 node = u_trail[i * K + k];
+      addCone(p, prev.xy, prev.z, node.xy, node.z, sum, gsum, wantGrad);
+      prev = node;
+    }
+  }
   grad = gsum / max(sum, 1e-30);
   return -SK * log(max(sum, 1e-30));
 }
@@ -96,9 +124,9 @@ vec3 env(vec3 r, float dark) {
   // Horizon sits a bit below the ball's centre, like a real chrome sphere photo
   float y = r.y + 0.22;
   vec3 skyL = mix(vec3(0.78, 0.83, 0.95), vec3(1.0), smoothstep(0.05, 0.7, y));
-  vec3 groundL = mix(vec3(0.14, 0.14, 0.2), vec3(0.6, 0.56, 0.64), smoothstep(-0.05, -0.75, y));
+  vec3 groundL = mix(vec3(0.24, 0.23, 0.3), vec3(0.62, 0.58, 0.68), smoothstep(-0.05, -0.75, y));
   vec3 skyD = mix(vec3(0.08, 0.12, 0.3), vec3(0.72, 0.88, 1.0), smoothstep(0.1, 0.85, y));
-  vec3 groundD = mix(vec3(0.01, 0.01, 0.04), vec3(0.3, 0.12, 0.4), smoothstep(-0.05, -0.8, y));
+  vec3 groundD = mix(vec3(0.1, 0.06, 0.2), vec3(0.36, 0.16, 0.48), smoothstep(-0.05, -0.8, y));
   vec3 col = mix(mix(groundL, groundD, dark), mix(skyL, skyD, dark), smoothstep(-0.02, 0.02, y));
   col += (1.0 - smoothstep(0.0, 0.06, abs(y - 0.03))) * mix(0.25, 0.5, dark) * mix(vec3(1.0), vec3(0.4, 0.95, 1.0), dark);
   float box1 = 1.0 - smoothstep(0.0, 0.08, max(abs(r.x + 0.42) - 0.13, abs(y - 0.5) - 0.22));
@@ -181,6 +209,11 @@ void main() {
     }
     scene(vec3(uv, lo), true, grad);
     vec3 n = normalize(grad);
+    // On a sphere or a neck, the height is at least the distance to the silhouette
+    // edge. Much lower means a pit (e.g. a tail curled back into its drop): fill it
+    // with liquid instead of showing a dark hole
+    float pit = 0.8 * (1.0 - smoothstep(0.35, 0.85, lo / max(-d0, 1e-4)));
+    n = normalize(mix(n, vec3(0.0, 0.0, 1.0), pit * smoothstep(px, 4.0 * px, -d0)));
     vec3 rdir = reflect(vec3(0.0, 0.0, -1.0), n);
     vec3 chrome = env(rdir, u_dark);
     vec3 irid = 0.5 + 0.5 * cos(6.2831 * (rdir.x * 0.9 + rdir.y * 0.4 + t * 0.03 + vec3(0.0, 0.33, 0.67)));
@@ -287,11 +320,12 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     let prev = body
     return TRAIL_SCALE.map(() => {
       const node = Bodies.circle(body.position.x, body.position.y + 1, 2, {
-        frictionAir: 0.12,
-        density: 0.0002,
+        frictionAir: TRAIL_AIR,
         collisionFilter: { group: -1, category: 0x0002, mask: 0 },
       })
-      const link = Constraint.create({ bodyA: prev, bodyB: node, length: 1, stiffness: 0.06, damping: 0.08 })
+      Body.setMass(node, body.mass * TRAIL_MASS)
+      // Rest length ~0: at rest the tail folds back into its blob, speed stretches it out
+      const link = Constraint.create({ bodyA: prev, bodyB: node, length: 1, stiffness: TRAIL_STIFFNESS, damping: TRAIL_DAMPING })
       Composite.add(engine.world, [node, link])
       prev = node
       return node
@@ -316,12 +350,22 @@ export function startChromeEngine(canvas, Matter, options = {}) {
     Body.applyForce(body, body.position, { x: body.mass * ax * 1e-6, y: body.mass * ay * 1e-6 })
   }
 
-  const pointer = { x: 0, y: 0, hover: false, held: false }
+  const pointer = { x: 0, y: 0, hover: false, held: false, vx: 0, vy: 0 }
+  let lastPointer = null
   // 0 = free, 1 = fully gathered; eased so blobs sink into / come out of each other gently
   let grip = 0
+  let sinceRelease = Infinity // s
   const collisionScale = blobs.map(() => COLLISION_SCALE)
 
   const updateGrip = (dt) => {
+    // Pointer velocity in px/s, smoothed over a few steps (pointer events come in bursts)
+    if (lastPointer) {
+      pointer.vx += ((pointer.x - lastPointer.x) / dt - pointer.vx) * 0.3
+      pointer.vy += ((pointer.y - lastPointer.y) / dt - pointer.vy) * 0.3
+    }
+    lastPointer = { x: pointer.x, y: pointer.y }
+
+    sinceRelease = pointer.held ? 0 : sinceRelease + dt
     grip += ((pointer.held ? 1 : 0) - grip) * (1 - Math.exp(-dt * GRIP_RATE))
     const target = COLLISION_SCALE + (COLLISION_SCALE_HELD - COLLISION_SCALE) * grip
     blobs.forEach(({ body }, i) => {
@@ -348,21 +392,33 @@ export function startChromeEngine(canvas, Matter, options = {}) {
         const d = Math.hypot(dx, dy) || 1
         const range = (r + o.r) * COHESION_RANGE
         if (d > range) continue
-        const a = COHESION * h * (1 - d / range)
+        const a = COHESION * h * (1 - d / range) * Math.min(1, sinceRelease / COHESION_RECOVERY)
         accelerate(body, (dx / d) * a, (dy / d) * a)
         accelerate(o.body, (-dx / d) * a, (-dy / d) * a)
       }
 
-      if (pointer.held || pointer.hover) {
-        const dx = pointer.x - p.x
-        const dy = pointer.y - p.y
+      const dx = pointer.x - p.x
+      const dy = pointer.y - p.y
+      if (pointer.held) {
+        // Spring to the pointer + velocity matching: follows the mouse closely, no wobble
+        let ax = MAGNET_K * dx + MAGNET_MATCH * (pointer.vx - body.velocity.x * 60)
+        let ay = MAGNET_K * dy + MAGNET_MATCH * (pointer.vy - body.velocity.y * 60)
+        const a = Math.hypot(ax, ay)
+        const max = MAGNET_MAX * h
+        if (a > max) {
+          ax *= max / a
+          ay *= max / a
+        }
+        accelerate(body, ax, ay)
+      } else if (pointer.hover) {
         const d = Math.hypot(dx, dy) || 1
-        let a = 0
-        if (pointer.held) a = MAGNET * h * Math.min(1, d / (MAGNET_SOFT * h))
-        else if (d < HOVER_RANGE * h) a = HOVER * h * (1 - d / (HOVER_RANGE * h))
-        accelerate(body, (dx / d) * a, (dy / d) * a)
+        if (d < HOVER_RANGE * h) {
+          const a = HOVER * h * (1 - d / (HOVER_RANGE * h))
+          accelerate(body, (dx / d) * a, (dy / d) * a)
+        }
       }
 
+      if (body.speed > MAX_SPEED) Body.setVelocity(body, { x: (body.velocity.x / body.speed) * MAX_SPEED, y: (body.velocity.y / body.speed) * MAX_SPEED })
       body.frictionAir = pointer.held ? AIR_HELD : AIR
     })
   }
@@ -382,7 +438,7 @@ export function startChromeEngine(canvas, Matter, options = {}) {
       blobData[i * 4] = body.position.x / h
       blobData[i * 4 + 1] = 1 - body.position.y / h
       blobData[i * 4 + 2] = r / h
-      blobData[i * 4 + 3] = 1 + Math.min(speed * 0.8, 0.4)
+      blobData[i * 4 + 3] = 1 + Math.min(speed * 0.6, 0.35)
       dirData[i * 2] = speed > 1e-4 ? vx / speed : 1
       dirData[i * 2 + 1] = speed > 1e-4 ? vy / speed : 0
       trails[i].forEach((node, k) => {
