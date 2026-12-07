@@ -514,3 +514,168 @@
 :root[data-palette="aqua"] .aqua-nav-item.aqua-nav-heading:hover svg {
   color: inherit;
 }
+
+/* ──────────────────────────────────────────────────────────────────────────
+   💿 Y2K Chrome palette (data-palette="chrome"): silver + holographic,
+   electric violet / hot pink / cyan in light, neon cyan / magenta in dark.
+   Reuses the inert marker classes (aqua-gel, aqua-pill, aqua-nav-*, aqua-orb).
+   ────────────────────────────────────────────────────────────────────────── */
+:root[data-palette="chrome"] {
+  --background: 225 25% 92%;
+  --foreground: 232 30% 10%;
+  --card: 225 22% 86%;
+  --card-foreground: 232 30% 10%;
+  --popover: 225 30% 97%;
+  --popover-foreground: 232 30% 10%;
+  --primary: 255 85% 58%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 320 90% 56%;
+  --secondary-foreground: 0 0% 100%;
+  --muted: 225 20% 88%;
+  --muted-foreground: 230 12% 38%;
+  --accent: 190 90% 38%;
+  --accent-foreground: 0 0% 100%;
+  --border: 225 15% 76%;
+  --input: 225 25% 90%;
+  --ring: 255 85% 58%;
+}
+
+:root.dark[data-palette="chrome"] {
+  --background: 235 35% 5%;
+  --foreground: 220 40% 96%;
+  --card: 235 25% 12%;
+  --card-foreground: 220 40% 96%;
+  --popover: 235 30% 8%;
+  --popover-foreground: 220 40% 96%;
+  --primary: 190 100% 62%;
+  --primary-foreground: 235 35% 6%;
+  --secondary: 300 100% 72%;
+  --secondary-foreground: 235 35% 6%;
+  --muted: 235 20% 14%;
+  --muted-foreground: 225 15% 66%;
+  --accent: 265 90% 76%;
+  --accent-foreground: 235 35% 6%;
+  --border: 235 20% 22%;
+  --input: 235 25% 14%;
+  --ring: 190 100% 62%;
+}
+
+/* Chrome titles: polished metal with a hard horizon line */
+:root[data-palette="chrome"] :is(h1, h2) {
+  background-image: linear-gradient(180deg, #8f98b3 0%, #3d4560 42%, #0d0f18 50%, #59617d 57%, #b3bad0 80%, #4a526c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 0 rgb(255 255 255 / 0.85)) drop-shadow(0 4px 10px rgb(60 30 140 / 0.25));
+}
+
+:root.dark[data-palette="chrome"] :is(h1, h2) {
+  background-image: linear-gradient(180deg, #ffffff 0%, #dfe4ee 30%, #8a93a8 47%, #262b3b 50%, #a9b3c9 56%, #ffffff 80%, #c3cadb 100%);
+  filter: drop-shadow(0 0 8px hsl(190 100% 62% / 0.45)) drop-shadow(0 0 20px hsl(300 100% 72% / 0.3));
+}
+
+/* Glass panels with a holographic veil and bevelled edges */
+:root[data-palette="chrome"] .glassPanel {
+  background-image:
+    linear-gradient(180deg, rgb(255 255 255 / 0.55) 0%, rgb(255 255 255 / 0.12) 45%, rgb(255 255 255 / 0.25) 100%),
+    linear-gradient(115deg, hsl(320 90% 75% / 0.2), hsl(190 90% 70% / 0.2) 35%, hsl(60 90% 75% / 0.14) 55%, hsl(265 90% 75% / 0.2) 80%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.95),
+    inset 0 -1px 0 rgb(30 35 60 / 0.2),
+    inset 0 0 0 1px rgb(255 255 255 / 0.5),
+    0 12px 32px -14px rgb(50 30 120 / 0.45);
+}
+
+:root.dark[data-palette="chrome"] .glassPanel {
+  background-image:
+    linear-gradient(180deg, rgb(255 255 255 / 0.1) 0%, rgb(255 255 255 / 0.02) 45%, rgb(255 255 255 / 0.05) 100%),
+    linear-gradient(115deg, hsl(300 100% 70% / 0.12), hsl(190 100% 62% / 0.12) 40%, hsl(265 90% 76% / 0.12) 80%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 0 0 1px rgb(180 200 255 / 0.14),
+    0 0 30px -10px hsl(190 100% 62% / 0.35);
+}
+
+/* Metallic, iridescent pills: buttons, badges, active nav item */
+:root[data-palette="chrome"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) {
+  color: #0d0f18;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.7);
+  background-color: #c9cfdc;
+  background-image:
+    linear-gradient(115deg, hsl(320 90% 72% / 0.4), hsl(190 90% 65% / 0.4) 30%, hsl(60 90% 72% / 0.3) 50%, hsl(265 90% 72% / 0.4) 70%, hsl(320 90% 72% / 0.4)),
+    linear-gradient(180deg, #fdfdff 0%, #dde1eb 45%, #9aa3b8 50%, #e3e7f0 100%);
+  background-size: 200% 100%, 100% 100%;
+  background-position: 0 0, 0 0;
+  box-shadow:
+    inset 0 0 0 1px rgb(60 65 85 / 0.55),
+    inset 0 1px 0 #ffffff,
+    0 4px 12px -4px rgb(50 30 120 / 0.5);
+  transition: background-position 0.3s ease-out, filter 0.2s ease;
+}
+
+:root[data-palette="chrome"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) :is(a, svg) {
+  color: inherit;
+}
+
+:root[data-palette="chrome"] :is(.aqua-gel, .aqua-nav-active):not(.rounded-none) {
+  border-radius: 9999px;
+}
+
+:root[data-palette="chrome"] .aqua-gel:hover {
+  background-position: 100% 0, 0 0;
+  filter: saturate(1.35) brightness(1.04);
+}
+
+:root.dark[data-palette="chrome"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) {
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.35),
+    inset 0 1px 0 #ffffff,
+    0 0 16px -4px hsl(190 100% 62% / 0.6);
+}
+
+/* Sidebar hover: readable chrome sheen instead of the accent colours */
+:root[data-palette="chrome"] .aqua-nav-item {
+  border-radius: 9999px;
+}
+
+:root[data-palette="chrome"] .aqua-nav-item:not(.aqua-nav-active):not(.aqua-nav-heading):hover {
+  color: hsl(var(--foreground));
+  background-color: transparent;
+  background-image:
+    linear-gradient(115deg, hsl(320 90% 75% / 0.25), hsl(190 90% 70% / 0.25) 50%, hsl(265 90% 75% / 0.25)),
+    linear-gradient(180deg, rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.25));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.7), inset 0 1px 0 #ffffff;
+}
+
+:root.dark[data-palette="chrome"] .aqua-nav-item:not(.aqua-nav-active):not(.aqua-nav-heading):hover {
+  background-image:
+    linear-gradient(115deg, hsl(300 100% 70% / 0.2), hsl(190 100% 62% / 0.2) 50%, hsl(265 90% 76% / 0.2)),
+    linear-gradient(180deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.03));
+  box-shadow: inset 0 0 0 1px rgb(180 200 255 / 0.25), 0 0 14px -4px hsl(190 100% 62% / 0.5);
+  text-shadow: 0 0 8px hsl(190 100% 62% / 0.6);
+}
+
+:root[data-palette="chrome"] .aqua-nav-item.aqua-nav-heading:hover {
+  color: inherit;
+  background-color: transparent;
+}
+
+/* Avatar in a polished chrome ring with a holographic glow */
+:root[data-palette="chrome"] .aqua-orb {
+  border-color: #e6e9f2;
+  box-shadow:
+    0 0 0 2px #8e97ad,
+    0 0 0 6px rgb(255 255 255 / 0.55),
+    0 0 34px hsl(300 100% 70% / 0.35),
+    0 0 60px hsl(190 100% 62% / 0.25);
+}
+
+/* Timeline dots as chrome ball bearings */
+:root[data-palette="chrome"] .aqua-bead {
+  background-color: #b9c1d4;
+  background-image:
+    radial-gradient(circle at 35% 30%, #ffffff 0 18%, rgb(255 255 255 / 0) 40%),
+    linear-gradient(180deg, #f4f6fb 0%, #9aa3b8 50%, #3a4157 52%, #c9cfdc 100%);
+  border-color: rgb(255 255 255 / 0.9);
+  box-shadow: 0 0 0 1px rgb(60 65 85 / 0.5), 0 0 12px hsl(300 100% 72% / 0.45);
+}

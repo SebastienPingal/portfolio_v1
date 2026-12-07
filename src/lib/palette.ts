@@ -2,7 +2,7 @@
 // The active palette is mirrored on <html data-palette="...">, which globals.css keys on.
 // Kept out of the 'use client' provider so the server layout can import real values.
 
-export const PALETTES = ['aqua', 'classic'] as const
+export const PALETTES = ['aqua', 'chrome', 'classic'] as const
 export type Palette = (typeof PALETTES)[number]
 
 export const DEFAULT_PALETTE: Palette = 'aqua'

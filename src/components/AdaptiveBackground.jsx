@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import PerlinBackground from './perlinBackground.jsx'
 import DitheredPerlinBackground from './DitheredPerlinBackground.jsx'
 import AquaBackground from './AquaBackground.jsx'
+import ChromeBackground from './ChromeBackground.jsx'
 import { usePalette } from './PaletteProvider'
 import { useAquaEffects } from './AquaEffectsProvider'
 
@@ -23,6 +24,9 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
+
+  // 💿 Y2K chrome palette: liquid metal shader background
+  if (palette === 'chrome') return <ChromeBackground className={className} />
 
   // 🎯 Aqua palette: dedicated waves + bubbles background
   if (palette === 'aqua') return (

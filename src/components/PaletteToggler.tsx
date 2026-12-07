@@ -18,6 +18,7 @@ import { PALETTES, type Palette } from "@/lib/palette"
 // 🎯 Little colour chip shown next to each theme name
 const SWATCHES: Record<Palette, string> = {
   aqua: 'linear-gradient(135deg, #e8f4ff 0%, #6fa8f0 55%, #0a4ab0 100%)',
+  chrome: 'linear-gradient(135deg, #ffffff 0%, #b9c2d6 40%, #2b3142 50%, #f0a8ff 70%, #8ff0ff 100%)',
   classic: 'linear-gradient(135deg, #f6f1f6 0%, #a77fa7 55%, #5f9e6c 100%)',
 }
 
