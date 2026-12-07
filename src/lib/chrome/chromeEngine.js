@@ -45,16 +45,12 @@ const DOME = 11               // × rest spacing: height of the rounded pools (w
 const DOME_SOFT = 5           // wide field value over which the dome rounds off
 const SWELL = 0.35            // slow undulation of the pools' surface (slope)
 
-// 🎨 Ink composition: brush strokes of varying thickness across the middle of the page.
-// [x, y of the start (fractions of the viewport), heading (rad), length, max half-width
-// (both × the viewport's shorter side), bend (rad over the stroke), wobble (rad)]
-const STROKES = [
-  [0.16, 0.36, -0.12, 1.15, 0.042, 0.5, 0.35],
-  [0.24, 0.7, 0.2, 0.85, 0.03, -0.7, 0.3],
-  [0.63, 0.16, 1.85, 0.62, 0.026, 0.6, 0.25],
-  [0.4, 0.55, -0.55, 0.5, 0.02, 0.9, 0.2],
-  [0.82, 0.6, 2.75, 0.55, 0.034, -0.5, 0.3],
-]
+// 🎨 Ink composition: one gestural brush stroke across the middle of the page, drawn
+// at random on each load. Its centreline sweeps, then curls (hooks, loops) at a few
+// random places, and is fitted into this share of the viewport; its thickness swells
+// and pinches along the way.
+const STROKE_FIT = [0.84, 0.7]    // max share of the viewport's width, height
+const STROKE_WIDTH = [0.05, 0.08] // max half-width, × the viewport's shorter side
 
 const mulberry32 = (seed) => () => {
   seed |= 0
@@ -73,68 +69,82 @@ const capsuleDist = (px, py, s) => {
 
 /**
  * Lays the ink out on a hexagonal grid of the given spacing; returns home positions.
- * `margin`: how far past the screen edges ink may lie (so strokes don't show a rim there).
+ * `margin`: how far past the screen edges ink may lie; `seed` picks the stroke.
  */
-export function layInk(w, h, spacing, margin = 0) {
-  const rand = mulberry32(11)
+export function layInk(w, h, spacing, margin = 0, seed = 1) {
+  const rand = mulberry32(seed)
+  const between = (lo, hi) => lo + rand() * (hi - lo)
+  const sign = () => (rand() < 0.5 ? -1 : 1)
   const m = Math.min(w, h)
+  const PARTS = 160
+
+  // Centreline, unit length, starting along the screen's long side: a sweep, a wobble,
+  // and a few sharp turns (a turn of more than half a circle makes a hook or a loop)
+  const heading = (w >= h ? 0 : Math.PI / 2) + between(-0.6, 0.6)
+  const bend = sign() * between(0.3, 1.2)
+  const w1 = between(0.15, 0.45)
+  const f1 = between(0.8, 2)
+  const p1 = rand() * 6.28
+  const turns = []
+  const count = 2 + Math.floor(rand() * 3)
+  for (let k = 0; k < count; k++) {
+    turns.push({ at: (k + between(0.2, 0.8)) / count, amount: sign() * between(1.4, 4.6), width: between(0.025, 0.07) })
+  }
+  const pts = [[0, 0]]
+  for (let p = 0; p < PARTS; p++) {
+    const t = (p + 0.5) / PARTS
+    let angle = heading + bend * (t - 0.5) + w1 * Math.sin(2 * Math.PI * f1 * t + p1)
+    turns.forEach(({ at, amount, width }) => {
+      angle += amount * 0.5 * (1 + Math.tanh((t - at) / width))
+    })
+    const [x0, y0] = pts[p]
+    pts.push([x0 + Math.cos(angle) / PARTS, y0 + Math.sin(angle) / PARTS])
+  }
+
+  // Fit into the middle of the screen, turned a quarter turn if that lets it fill more
+  const fit = (points) => {
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    points.forEach(([px, py]) => {
+      minX = Math.min(minX, px)
+      maxX = Math.max(maxX, px)
+      minY = Math.min(minY, py)
+      maxY = Math.max(maxY, py)
+    })
+    const scale = Math.min((STROKE_FIT[0] * w) / Math.max(1e-3, maxX - minX), (STROKE_FIT[1] * h) / Math.max(1e-3, maxY - minY), 2.4 * Math.max(w, h))
+    return { points, scale, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 }
+  }
+  const straight = fit(pts)
+  const turned = fit(pts.map(([px, py]) => [-py, px]))
+  const { points, scale, cx, cy } = turned.scale > straight.scale * 1.15 ? turned : straight
+  const at = ([px, py]) => [w / 2 + (px - cx) * scale, h / 2 + (py - cy) * scale]
+
+  // Thickness: a heavy start thinning to a tail (or the reverse), with pressure pulses
+  const maxR = between(STROKE_WIDTH[0], STROKE_WIDTH[1]) * m
+  const flip = rand() < 0.5
+  const pf = between(2, 4.5)
+  const pp = rand() * 6.28
+  const pa = between(0.25, 0.5)
+  const radius = (t) => {
+    const u = flip ? 1 - t : t
+    const ends = Math.pow(Math.sin(Math.PI * (0.03 + 0.94 * u)), 0.45) * (1 - 0.55 * u)
+    return Math.max(spacing * 0.9, maxR * ends * (1 - pa + pa * Math.sin(2 * Math.PI * pf * t + pp)))
+  }
+
   const segments = []
-  const PARTS = 48
-
-  // Portrait screens get the composition turned a quarter turn (strokes run down the page)
-  const portrait = h > w
-  const lw = portrait ? h : w
-  const lh = portrait ? w : h
-  STROKES.forEach(([fx, fy, heading, fl, fw, bend, wobble]) => {
-    const length = fl * (portrait ? lh * 1.6 : m)
-    const maxR = fw * m
-    const ph1 = rand() * 6.28
-    const ph2 = rand() * 6.28
-    const pulse = 2 + rand() * 3
-    // Thickness: a swelling body tapering to thin ends, with a few pressure pulses
-    const radius = (t) => Math.max(spacing * 0.9, maxR * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.05 + 0.02)), 0.7) * (0.65 + 0.35 * Math.sin(pulse * Math.PI * t + ph2)))
-    let ax = fx * lw
-    let ay = fy * lh
-    for (let p = 0; p < PARTS; p++) {
-      const t0 = p / PARTS
-      const t1 = (p + 1) / PARTS
-      const angle = heading + bend * t0 + wobble * Math.sin(2.2 * Math.PI * t0 + ph1)
-      const bx = ax + (Math.cos(angle) * length) / PARTS
-      const by = ay + (Math.sin(angle) * length) / PARTS
-      const s = { ax, ay, bx, by, ra: radius(t0), rb: radius(t1) }
-      if (portrait) {
-        ;[s.ax, s.ay, s.bx, s.by] = [lh - s.ay, s.ax, lh - s.by, s.bx]
-      }
-      segments.push(s)
-      ax = bx
-      ay = by
-    }
-  })
-
-  // Centre the composition on the screen, then box each segment for a quick reject
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  segments.forEach((s) => {
-    minX = Math.min(minX, s.ax, s.bx)
-    maxX = Math.max(maxX, s.ax, s.bx)
-    minY = Math.min(minY, s.ay, s.by)
-    maxY = Math.max(maxY, s.ay, s.by)
-  })
-  const ox = w / 2 - (minX + maxX) / 2
-  const oy = h / 2 - (minY + maxY) / 2
-  segments.forEach((s) => {
-    s.ax += ox
-    s.bx += ox
-    s.ay += oy
-    s.by += oy
+  for (let p = 0; p < PARTS; p++) {
+    const [ax, ay] = at(points[p])
+    const [bx, by] = at(points[p + 1])
+    const s = { ax, ay, bx, by, ra: radius(p / PARTS), rb: radius((p + 1) / PARTS) }
     const r = Math.max(s.ra, s.rb)
-    s.x0 = Math.min(s.ax, s.bx) - r
-    s.x1 = Math.max(s.ax, s.bx) + r
-    s.y0 = Math.min(s.ay, s.by) - r
-    s.y1 = Math.max(s.ay, s.by) + r
-  })
+    s.x0 = Math.min(ax, bx) - r
+    s.x1 = Math.max(ax, bx) + r
+    s.y0 = Math.min(ay, by) - r
+    s.y1 = Math.max(ay, by) + r
+    segments.push(s)
+  }
 
   const inside = (x, y) => {
     for (const s of segments) {
@@ -390,10 +400,10 @@ const createContext = (canvas) => {
 /**
  * Starts the background on `canvas`. Throws if WebGL (with half floats) is unavailable.
  * @param {HTMLCanvasElement} canvas
- * @param {{ reduceMotion?: boolean, resolutionScale?: number }} [options]
+ * @param {{ reduceMotion?: boolean, resolutionScale?: number, seed?: number }} [options]
  */
 export function startChromeEngine(canvas, options = {}) {
-  const { reduceMotion = false, resolutionScale = 0.75 } = options
+  const { reduceMotion = false, resolutionScale = 0.75, seed = (Math.random() * 2 ** 32) >>> 0 } = options
   const root = document.documentElement
   const isDark = () => root.classList.contains('dark')
 
@@ -458,7 +468,7 @@ export function startChromeEngine(canvas, options = {}) {
     H = H_SCALE * h
     const lay = () => {
       M = WIDE * SPACING * H
-      return layInk(w, h, SPACING * H, M)
+      return layInk(w, h, SPACING * H, M, seed)
     }
     let homes = lay()
     for (let k = 0; k < 4 && homes.length / 2 > MAX_PARTICLES; k++) {
