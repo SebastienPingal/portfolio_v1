@@ -10,11 +10,12 @@
 //      highlight that turns toward the pointer (the pointer is a lamp), focuses a
 //      caustic on its far side and squashes like jelly when something hits it
 //
-// Physics (CSS px, 60 Hz steps): bubbles rise slowly and come back from the bottom,
-// bounce off each other and off the sides. A fast pointer swipes them away (a slow
-// one can touch them), a click pops one into droplets, pressing on an empty spot blows
-// a new bubble that grows while held and floats away on release. Scrolling the page
-// gives them a gust.
+// Physics (CSS px, 60 Hz steps), soap bubbles in air: they weigh nothing, so air drag
+// dominates and nothing bounces hard. They rise slowly and come back from the bottom,
+// nudge each other softly and stay off the sides. A moving pointer carries them along
+// in the air it stirs (a still one can rest on them), a click pops one into droplets,
+// pressing on an empty spot blows a new bubble that grows while held and floats away on
+// release. Scrolling slides them a little, like a far layer (parallax).
 //
 // Usage: const aero = startAeroEngine(canvas, { onPop }); … aero.destroy()
 
@@ -27,20 +28,23 @@ const SIZES = [0.17, 0.125, 0.1, 0.085, 0.07, 0.06, 0.052, 0.045, 0.04, 0.035, 0
 const MAX_RADIUS = 170            // px, so huge screens don't get planet-sized bubbles
 
 // 🎯 Motion (px per step, step = 1/60 s)
-const DRAG = 0.985
-const RISE = 0.0045               // upward acceleration, × (1 + r / 60)
-const CURRENT = 0.006             // sideways drift from a slow flow field
-const WALL = 0.03                 // side wall spring
-const RESTITUTION = 0.75
-const SQUASH_K = 0.11             // jelly spring
-const SQUASH_DAMP = 0.92
-const SQUASH_MAX = 0.32
+const DRAG = 0.955                // air drag: a pushed bubble glides a little, then stops
+const RISE = 0.012                // upward acceleration, × (1 + r / 120): slow terminal rise
+const CURRENT = 0.01              // sideways drift from a slow flow field
+const WALL = 0.01                 // side wall spring
+const RESTITUTION = 0.15          // soft contacts, no billiard bounce
+const MAX_SPEED = 4.5             // px per step
+const SQUASH_K = 0.08             // jelly spring
+const SQUASH_DAMP = 0.9
+const SQUASH_MAX = 0.18
 
 // 🎯 Pointer
-const POINTER_R = 16              // px, the "finger" that hits bubbles
-const SWIPE_SPEED = [1.5, 7]      // px per step: below, the pointer can touch; above, it swipes
-const WIND_REACH = 130            // px around the bubble where a fast pointer drags the air
-const WIND = 0.025
+const POINTER_R = 12              // px, the "finger" that nudges bubbles aside
+const STIR_SPEED = [0.8, 6]       // px per step: below, the pointer rests on bubbles; above, it stirs the air
+const STIR_REACH = 110            // px beyond the bubble's edge where the stirred air reaches it
+const STIR = 0.06                 // share of the gap to the air's speed closed per step
+const STIR_MAX = 3.5              // px per step: fastest the stirred air moves
+const PARALLAX = 0.12             // share of the page scroll the bubbles slide by
 const BLOW_GROWTH = 1.1           // px per step while held
 const BLOW_MAX = 0.16             // × min(viewport width, height)
 const BLOW_MIN = 14               // px: released smaller than this, it just bursts
@@ -477,10 +481,10 @@ export function startAeroEngine(canvas, options = {}) {
       const d = Math.hypot(dx, dy) || 1
       const reach = b.r * 3 + o.r
       if (d > reach) return
-      const f = 3.2 * (1 - d / reach) * (b.r / 60)
+      const f = 1.1 * (1 - d / reach) * Math.min(1.5, b.r / 60)
       o.vx += (dx / d) * f
       o.vy += (dy / d) * f
-      kick(o, dx / d, dy / d, f * 0.05)
+      kick(o, dx / d, dy / d, f * 0.04)
     })
     respawnIn = Math.max(respawnIn, 90)
     onPop(b.r)
@@ -491,7 +495,7 @@ export function startAeroEngine(canvas, options = {}) {
   let lastPointer = null
   let held = null
   let scrollY = window.scrollY
-  let scrollGust = 0
+  let scrollSlide = 0
 
   const step = () => {
     steps++
@@ -506,10 +510,15 @@ export function startAeroEngine(canvas, options = {}) {
     const recent = pointer.active && steps - pointer.lastMove < 150
     pointer.lamp += ((recent ? 1 : 0) - pointer.lamp) * 0.04
 
+    // The air stirred by the pointer: its velocity, capped, faded in with its speed
     const speed = Math.hypot(pointer.vx, pointer.vy)
-    const swipe = smoothstep(SWIPE_SPEED[0], SWIPE_SPEED[1], speed)
-    const gust = scrollGust
-    scrollGust *= 0.85
+    const stir = smoothstep(STIR_SPEED[0], STIR_SPEED[1], speed)
+    const airK = speed > STIR_MAX ? STIR_MAX / speed : 1
+    const airX = pointer.vx * airK
+    const airY = pointer.vy * airK
+    // Scroll parallax: a bounded slide per step, the same for every bubble
+    const slide = Math.max(-6, Math.min(6, scrollSlide * 0.25))
+    scrollSlide -= slide
 
     bubbles.forEach((b) => {
       if (b.held) {
@@ -519,45 +528,41 @@ export function startAeroEngine(canvas, options = {}) {
         b.r = Math.min(b.r + BLOW_GROWTH * (1 - b.r / (BLOW_MAX * Math.min(w, h) + 40)), BLOW_MAX * Math.min(w, h))
         if (b.r >= BLOW_MAX * Math.min(w, h) - 0.5) release()
       } else {
-        b.vy -= RISE * (1 + b.r / 60)
+        b.vy -= RISE * (1 + b.r / 120)
         b.vx += CURRENT * Math.sin(b.y * 0.004 + steps * 0.005 + b.seed)
-        b.vy += gust * (0.5 + 30 / b.r) * 0.08
+        b.y -= slide * PARALLAX
         if (b.x < b.r) b.vx += (b.r - b.x) * WALL
         if (b.x > w - b.r) b.vx -= (b.x - (w - b.r)) * WALL
       }
 
-      // Pointer: hover when touching, swipe when fast
+      // Pointer: rests on a bubble when still; when moving, the air it stirs carries
+      // the bubbles near it (small ones more), and its tip gently slides them aside
       b.hover *= 0.9
       if (pointer.active && !b.held) {
         const dx = b.x - pointer.x
         const dy = b.y - pointer.y
         const d = Math.hypot(dx, dy) || 1
-        const nx = dx / d
-        const ny = dy / d
         if (d < b.r) b.hover += (1 - b.hover) * 0.25
-        if (swipe > 0 && d < b.r + POINTER_R) {
-          b.x += nx * (b.r + POINTER_R - d) * 0.5 * swipe
-          b.y += ny * (b.r + POINTER_R - d) * 0.5 * swipe
-          const vn = (b.vx - pointer.vx) * nx + (b.vy - pointer.vy) * ny
-          if (vn < 0) {
-            b.vx -= (1 + RESTITUTION) * vn * nx * swipe
-            b.vy -= (1 + RESTITUTION) * vn * ny * swipe
-            kick(b, nx, ny, vn * 0.025)
-          }
+        if (stir > 0 && d < b.r + STIR_REACH) {
+          const reach = 1 - Math.max(0, d - b.r) / STIR_REACH
+          const k = STIR * stir * reach * reach * Math.min(1.5, 50 / b.r)
+          b.vx += (airX - b.vx) * k
+          b.vy += (airY - b.vy) * k
         }
-        if (swipe > 0 && d < b.r + WIND_REACH) {
-          const f = WIND * swipe * (1 - d / (b.r + WIND_REACH)) * (40 / b.r)
-          b.vx += pointer.vx * f
-          b.vy += pointer.vy * f
+        if (stir > 0 && d < b.r + POINTER_R) {
+          const push = (b.r + POINTER_R - d) * 0.03 * stir
+          b.vx += (dx / d) * push
+          b.vy += (dy / d) * push
+          kick(b, dx / d, dy / d, push * 0.04)
         }
       }
 
       b.vx *= DRAG
       b.vy *= DRAG
       const sp = Math.hypot(b.vx, b.vy)
-      if (sp > 14) {
-        b.vx *= 14 / sp
-        b.vy *= 14 / sp
+      if (sp > MAX_SPEED) {
+        b.vx *= MAX_SPEED / sp
+        b.vy *= MAX_SPEED / sp
       }
       b.x += b.vx
       b.y += b.vy
@@ -584,10 +589,10 @@ export function startAeroEngine(canvas, options = {}) {
         const overlap = min - d
         const sa = mb / (ma + mb)
         const sb = ma / (ma + mb)
-        a.x -= nx * overlap * sa * 0.6
-        a.y -= ny * overlap * sa * 0.6
-        b.x += nx * overlap * sb * 0.6
-        b.y += ny * overlap * sb * 0.6
+        a.x -= nx * overlap * sa * 0.25
+        a.y -= ny * overlap * sa * 0.25
+        b.x += nx * overlap * sb * 0.25
+        b.y += ny * overlap * sb * 0.25
         const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny
         if (vn < 0) {
           const J = (-(1 + RESTITUTION) * vn) / (1 / ma + 1 / mb)
@@ -595,8 +600,8 @@ export function startAeroEngine(canvas, options = {}) {
           a.vy -= (J / ma) * ny
           b.vx += (J / mb) * nx
           b.vy += (J / mb) * ny
-          kick(a, nx, ny, vn * 0.03)
-          kick(b, nx, ny, vn * 0.03)
+          kick(a, nx, ny, vn * 0.02)
+          kick(b, nx, ny, vn * 0.02)
         }
       }
     }
@@ -641,9 +646,12 @@ export function startAeroEngine(canvas, options = {}) {
       pop(b)
       return
     }
-    b.vx = pointer.vx * 0.5
-    b.vy = pointer.vy * 0.5
-    kick(b, 0, 1, 0.12)
+    // Let go with a little of the hand's motion, capped like the stirred air
+    const sp = Math.hypot(pointer.vx, pointer.vy)
+    const k = 0.4 * (sp > STIR_MAX ? STIR_MAX / sp : 1)
+    b.vx = pointer.vx * k
+    b.vy = pointer.vy * k
+    kick(b, 0, 1, 0.08)
   }
 
   const startBlow = (x, y) => {
@@ -780,7 +788,7 @@ export function startAeroEngine(canvas, options = {}) {
   }
   const onScroll = () => {
     const y = window.scrollY
-    scrollGust = Math.max(-40, Math.min(40, scrollGust + (y - scrollY)))
+    scrollSlide = Math.max(-300, Math.min(300, scrollSlide + (y - scrollY)))
     scrollY = y
   }
 
