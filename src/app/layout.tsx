@@ -96,7 +96,7 @@ export default async function RootLayout({
                   </PageTransition>
                 </main>
               ) : (
-                <div className="min-h-screen overflow-x-hidden relative">
+                <div className="min-h-screen overflow-x-clip relative">
                   {/* Desktop theme/language togglers */}
                   <div className="hidden sm:flex glassPanel fixed top-10 right-10 z-30 rounded-full">
                     <ThemeToggler />

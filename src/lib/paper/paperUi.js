@@ -20,7 +20,7 @@ const BIAS_X = 0.35
 const BIAS_Y = 0.6
 
 // Max tilt (deg): big panels tilt less than small cards
-const tiltFor = (size) => Math.min(6, Math.max(1, 1500 / size))
+const tiltFor = (size) => Math.min(9, Math.max(3, 3200 / size))
 
 export function startPaperUi({ reduceMotion = false } = {}) {
   const root = document.documentElement

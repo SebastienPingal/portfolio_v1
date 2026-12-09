@@ -998,8 +998,8 @@
   background-repeat: repeat-y;
   -webkit-background-clip: text;
   background-clip: text;
-  --paper-sx: calc(var(--paper-ex) * 0.022em);
-  --paper-sy: calc(var(--paper-ey) * 0.022em);
+  --paper-sx: calc(var(--paper-ex) * 0.032em);
+  --paper-sy: calc(var(--paper-ey) * 0.032em);
   filter:
     drop-shadow(var(--paper-sx) var(--paper-sy) 0 var(--paper-layer-1))
     drop-shadow(var(--paper-sx) var(--paper-sy) 0 var(--paper-layer-1))
@@ -1010,6 +1010,14 @@
   /* room for the layers, or the gradient box crops them */
   padding: 0.04em 0.12em 0.12em 0.04em;
   margin-inline: -0.04em -0.12em;
+}
+
+/* Touch screens: no pointer light to follow, and the 3D turn makes the layered
+   filters rasterise blurry on high-density screens. Flat, crisp titles there. */
+@media (hover: none) {
+  :root[data-palette="paper"] :is(h1, h2) {
+    transform: none;
+  }
 }
 
 /* Card titles: a single coral layer */

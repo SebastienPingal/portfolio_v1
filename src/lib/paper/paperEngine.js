@@ -21,6 +21,7 @@
 // Usage: const world = startPaperEngine(canvas, { reduceMotion, onFirstFrame }); … world.destroy()
 
 import {
+  BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   CircleGeometry,
@@ -221,9 +222,10 @@ export function startPaperEngine(canvas, { reduceMotion = false, onFirstFrame } 
   for (let i = 1; i < normals.length; i += 3) normals[i] = 1
 
   const terrainGeometry = track(new BufferGeometry())
-  terrainGeometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  terrainGeometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  terrainGeometry.setAttribute('normal', new Float32BufferAttribute(normals, 3))
+  // BufferAttribute keeps our arrays (Float32BufferAttribute would copy them)
+  terrainGeometry.setAttribute('position', new BufferAttribute(positions, 3))
+  terrainGeometry.setAttribute('color', new BufferAttribute(colors, 3))
+  terrainGeometry.setAttribute('normal', new BufferAttribute(normals, 3))
   const terrain = new Mesh(terrainGeometry, track(new MeshLambertMaterial({ vertexColors: true, flatShading: true })))
   terrain.frustumCulled = false
   land.add(terrain)
@@ -298,6 +300,7 @@ export function startPaperEngine(canvas, { reduceMotion = false, onFirstFrame } 
 
   // Origami birds
   const birdMaterial = track(new MeshLambertMaterial({ flatShading: true, side: DoubleSide }))
+  // seen from below they only get the ground light: some glow of their own keeps them paper-white
   const bodyGeometry = track(triangleGeometry([[0, 0, -0.7], [0, 0.14, 0.55], [0, -0.2, 0.05]]))
   const wingGeometries = [-1, 1].map((side) => track(triangleGeometry([[0, 0, -0.28], [0, 0, 0.32], [side * 1.15, 0.05, 0.18]])))
   const birds = Array.from({ length: 5 }, (_, i) => {
@@ -420,6 +423,7 @@ export function startPaperEngine(canvas, { reduceMotion = false, onFirstFrame } 
     waterMaterial.color.set(theme.water)
     cloudMaterial.color.set(theme.cloud)
     birdMaterial.color.set(theme.bird)
+    birdMaterial.emissive.set(theme.bird).multiplyScalar(0.45)
     discMaterial.color.set(theme.disc)
     discBackMaterial.color.set(theme.discBack)
     stars.visible = theme.stars
@@ -488,8 +492,8 @@ export function startPaperEngine(canvas, { reduceMotion = false, onFirstFrame } 
     for (const bird of birds) {
       const { phase, offsetX, wings } = bird.userData
       const x = offsetX + Math.sin(time * 0.21 + phase) * 2.5
-      const y = 1.7 + Math.sin(time * 0.5 + phase) * 0.5
-      const z = -9 - Math.sin(time * 0.13 + phase * 1.7) * 3
+      const y = 2.2 + Math.sin(time * 0.5 + phase) * 0.5
+      const z = -13 - Math.sin(time * 0.13 + phase * 1.7) * 3
       bird.position.set(camera.position.x + x, camera.position.y + y, z)
       bird.rotation.set(Math.cos(time * 0.5 + phase) * 0.1, -Math.cos(time * 0.21 + phase) * 0.25, Math.cos(time * 0.21 + phase) * 0.2)
       const flap = reduceMotion ? 0.3 : Math.sin(time * 6 + phase * 3) * 0.55
@@ -506,9 +510,9 @@ export function startPaperEngine(canvas, { reduceMotion = false, onFirstFrame } 
     renderer.setSize(width, height, false)
     camera.aspect = width / height
     camera.updateProjectionMatrix()
-    // Sun in the upper left, kept on screen on narrow viewports
+    // Sun on the right (the left side is under the sidebar), kept on screen on narrow viewports
     const halfWidth = SUN_DISTANCE * Math.tan((FOV * Math.PI) / 360) * camera.aspect
-    sun.position.set(-Math.min(34, halfWidth * 0.55), 24, -SUN_DISTANCE)
+    sun.position.set(Math.min(60, halfWidth * 0.72), 20, -SUN_DISTANCE)
   }
 
   let frame = 0
