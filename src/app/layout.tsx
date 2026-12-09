@@ -13,7 +13,7 @@ import SessionProvider from "./SessionProvider"
 import { ThemeProvider } from "./theme-provider"
 import { PaletteProvider } from "@/components/PaletteProvider"
 import { AquaEffectsProvider } from "@/components/AquaEffectsProvider"
-import { DEFAULT_PALETTE, paletteInitScript } from "@/lib/palette"
+import { DEFAULT_PALETTE, LINK_MODE_HEADER, LINK_MODE_STORAGE_KEY, LINK_PALETTE_HEADER, isMode, isPalette, linkModeResetScript, paletteInitScript } from "@/lib/palette"
 import { aquaEffectsInitScript, DEFAULT_AQUA_FX_ATTR } from "@/lib/aquaEffects"
 
 // Components
@@ -69,24 +69,32 @@ export default async function RootLayout({
   const pathname = headersList.get("x-pathname") ?? ""
   const isIsolated = pathname.startsWith("/date-planner")
 
+  // 🔗 Look imposed by a shared link (?theme=, ?mode=), resolved by the middleware
+  const rawLinkPalette = headersList.get(LINK_PALETTE_HEADER)
+  const rawLinkMode = headersList.get(LINK_MODE_HEADER)
+  const linkPalette = isPalette(rawLinkPalette) ? rawLinkPalette : null
+  const linkMode = isMode(rawLinkMode) ? rawLinkMode : null
+  const themeProps = linkMode
+    ? { storageKey: LINK_MODE_STORAGE_KEY, defaultTheme: linkMode, enableSystem: false }
+    : { defaultTheme: "light", enableSystem: true }
+
   const workPosts = isIsolated ? [] : await getPosts("WORK")
   const blogPosts = isIsolated ? [] : await getPosts("BLOGPOST")
   const externalLinks = isIsolated ? [] : await getExternalLinks()
 
   return (
-    <html lang={locale} data-palette={DEFAULT_PALETTE} data-aqua-fx={DEFAULT_AQUA_FX_ATTR} suppressHydrationWarning>
+    <html lang={locale} data-palette={linkPalette ?? DEFAULT_PALETTE} data-aqua-fx={DEFAULT_AQUA_FX_ATTR} suppressHydrationWarning>
       <body className={`${cereal.className} ${aquaRounded.variable} ${synthwaveDisplay.variable}`}>
-        <script dangerouslySetInnerHTML={{ __html: `${paletteInitScript};${aquaEffectsInitScript}` }} />
+        <script dangerouslySetInnerHTML={{ __html: `${linkPalette ? '' : `${paletteInitScript};`}${linkModeResetScript};${aquaEffectsInitScript}` }} />
         <Script defer src="https://cloud.umami.is/script.js" data-website-id="93d15f75-6182-4d42-9109-5b7d91dddd52"></Script>
 
         <NextIntlClientProvider messages={messages} locale={locale}>
           <Toaster />
           <ThemeProvider
             attribute="class"
-            defaultTheme="light"
-            enableSystem
+            {...themeProps}
           >
-            <PaletteProvider>
+            <PaletteProvider linkPalette={linkPalette}>
             <AquaEffectsProvider>
             <SessionProvider>
               {isIsolated ? (
