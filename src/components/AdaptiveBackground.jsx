@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import PerlinBackground from './perlinBackground.jsx'
 import DitheredPerlinBackground from './DitheredPerlinBackground.jsx'
-import AquaBackground from './AquaBackground.jsx'
+import AeroBackground from './AeroBackground.jsx'
 import ChromeBackground from './ChromeBackground.jsx'
 import SynthwaveBackground from './SynthwaveBackground.jsx'
 import { usePalette } from './PaletteProvider'
@@ -38,17 +38,8 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
   // 🌅 Synthwave palette: neon ocean under a striped sun, rippled by clicks
   if (palette === 'synthwave') return <SynthwaveBackground className={className} />
 
-  // 🎯 Aqua palette: dedicated waves + bubbles background
-  if (palette === 'aqua') return (
-    <AquaBackground
-      className={className}
-      ribbons={isOn('ribbons')}
-      sparkles={isOn('sparkles')}
-      bokeh={isOn('bokeh')}
-      rays={isOn('rays')}
-      daycycle={isOn('daycycle')}
-    />
-  )
+  // 🫧 Aqua palette: Frutiger Aero sky with XXL glass bubbles to push, pop and blow
+  if (palette === 'aqua') return <AeroBackground className={className} sound={isOn('sound')} />
 
   return (
       <>

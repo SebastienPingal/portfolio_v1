@@ -9,7 +9,6 @@ import {
 } from '@/lib/aquaEffects'
 import { usePalette } from './PaletteProvider'
 import AquaEffectsPanel from './AquaEffectsPanel'
-import AquaClickBubbles from './AquaClickBubbles'
 import AquaNavSound from './AquaNavSound'
 
 type AquaEffectsContextValue = {
@@ -98,7 +97,6 @@ export function AquaEffectsProvider({ children }: { children: React.ReactNode })
   return (
     <AquaEffectsContext.Provider value={value}>
       {children}
-      {value.isOn('pop') && <AquaClickBubbles />}
       {value.isOn('sound') && <AquaNavSound />}
       {panelOpen && <AquaEffectsPanel onClose={() => setPanelOpen(false)} />}
     </AquaEffectsContext.Provider>

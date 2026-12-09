@@ -424,53 +424,6 @@
   }
 }
 
-/* Bubble popping where the user clicks (elements spawned by AquaClickBubbles) */
-.aqua-pop {
-  position: fixed;
-  width: 0;
-  height: 0;
-  z-index: 60;
-  pointer-events: none;
-}
-
-.aqua-pop::before {
-  content: '';
-  position: absolute;
-  left: -14px;
-  top: -14px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 35% 30%, rgb(255 255 255 / 0.95) 0 10%, rgb(255 255 255 / 0) 28%),
-    radial-gradient(circle, rgb(255 255 255 / 0) 55%, hsl(var(--primary) / 0.35) 80%, rgb(255 255 255 / 0.9) 94%, rgb(255 255 255 / 0) 100%);
-  animation: aqua-pop-bubble 0.42s ease-out forwards;
-}
-
-.aqua-pop-drop {
-  position: absolute;
-  left: -2px;
-  top: -2px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.95);
-  box-shadow: 0 0 4px hsl(var(--primary) / 0.8);
-  opacity: 0;
-  animation: aqua-pop-drop 0.28s ease-out 0.38s forwards;
-}
-
-@keyframes aqua-pop-bubble {
-  0% { transform: scale(0.2); opacity: 0.3; }
-  85% { transform: scale(1); opacity: 1; }
-  100% { transform: scale(1.35); opacity: 0; }
-}
-
-@keyframes aqua-pop-drop {
-  0% { opacity: 1; transform: translate(0, 0) scale(1); }
-  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.4); }
-}
-
 /* ──────────────────────────────────────────────────────────────────────────
    🫧 Aqua sidebar: readable glass hover (the default accent hover turns the
    text white-on-light / navy-on-dark with this palette). Always on in Aqua.
