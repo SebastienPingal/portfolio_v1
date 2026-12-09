@@ -5,7 +5,7 @@
 
 export const AQUA_EFFECTS = [
   { id: 'gel', group: 'Interface', label: 'Boutons gel', hint: 'Dégradé coupé au milieu + reflet' },
-  { id: 'cards', group: 'Interface', label: 'Cartes brillantes', hint: 'Reflet en haut, ombre, balayage au survol' },
+  { id: 'cards', group: 'Interface', label: 'Cartes brillantes', hint: 'Reflet en haut, ombre' },
   { id: 'pills', group: 'Interface', label: 'Pastilles gel', hint: 'Badges et menu actif' },
   { id: 'beads', group: 'Interface', label: 'Frise en perles', hint: 'Points de la timeline en billes de verre' },
   { id: 'glowtype', group: 'Typo & détails', label: 'Titres lumineux', hint: 'Lueur blanche + police arrondie' },

@@ -542,8 +542,11 @@ export function startAeroEngine(canvas, options = {}) {
 
   const kick = (b, nx, ny, amount) => {
     const a = Math.min(SQUASH_MAX, Math.abs(amount))
-    if (a < Math.abs(b.sq) * 0.5) return
-    b.angle = Math.atan2(ny, nx)
+    if (a < 0.01) return
+    // Aim the squash only at rest: turning the axis mid-wobble makes the bubble twist.
+    // While it wobbles, only a stronger hit adds to it, along its current axis.
+    if (Math.abs(b.sq) + Math.abs(b.sqv) * 4 < 0.03) b.angle = Math.atan2(ny, nx)
+    else if (a < Math.abs(b.sq)) return
     b.sqv -= a
   }
 
@@ -632,6 +635,7 @@ export function startAeroEngine(canvas, options = {}) {
 
       // Pointer: rests on a bubble when still; when moving, the air it stirs carries
       // the bubbles near it (small ones more), and its tip gently slides them aside
+      // (without squashing them: only collisions, pops and releases do)
       b.hover *= 0.9
       if (pointer.active && !b.held) {
         const dx = b.x - pointer.x
@@ -648,7 +652,6 @@ export function startAeroEngine(canvas, options = {}) {
           const push = (b.r + POINTER_R - d) * 0.03 * stir
           b.vx += (dx / d) * push
           b.vy += (dy / d) * push
-          kick(b, dx / d, dy / d, push * 0.04)
         }
       }
 
