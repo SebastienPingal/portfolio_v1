@@ -38,8 +38,8 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
   // 🌅 Synthwave palette: neon ocean under a striped sun, rippled by clicks
   if (palette === 'synthwave') return <SynthwaveBackground className={className} />
 
-  // 🫧 Aqua palette: Frutiger Aero sky with XXL glass bubbles to push, pop and blow
-  if (palette === 'aqua') return <AeroBackground className={className} sound={isOn('sound')} />
+  // 🫧 Aero palette: Frutiger Aero sky with XXL glass bubbles to push, pop and blow
+  if (palette === 'aero') return <AeroBackground className={className} sound={isOn('sound')} />
 
   return (
       <>

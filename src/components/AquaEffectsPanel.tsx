@@ -6,7 +6,7 @@ import { Button } from './ui/button'
 import { useAquaEffects } from './AquaEffectsProvider'
 import { usePalette } from './PaletteProvider'
 
-// 🎯 Hidden test panel (Alt+Shift+A or ?fx) to switch each Aqua upgrade on and off
+// 🎯 Hidden test panel (Alt+Shift+A or ?fx) to switch each Aero upgrade on and off
 const GROUPS = Array.from(new Set(AQUA_EFFECTS.map((e) => e.group)))
 
 export default function AquaEffectsPanel({ onClose }: { onClose: () => void }) {
@@ -16,20 +16,20 @@ export default function AquaEffectsPanel({ onClose }: { onClose: () => void }) {
   return (
     <div
       role="dialog"
-      aria-label="Effets Aqua"
+      aria-label="Effets Aero"
       className="fixed z-50 bottom-4 right-4 w-[min(20rem,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-xl border bg-popover/90 text-popover-foreground backdrop-blur-xl shadow-2xl p-4 flex flex-col gap-3 text-sm"
     >
       <div className="flex items-center justify-between">
-        <span className="font-bold text-base">🫧 Effets Aqua</span>
+        <span className="font-bold text-base">🫧 Effets Aero</span>
         <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" onClick={onClose} aria-label="Fermer">
           <X className="h-4 w-4" />
         </Button>
       </div>
 
-      {palette !== 'aqua' && (
+      {palette !== 'aero' && (
         <div className="rounded-md bg-muted p-2 flex items-center justify-between gap-2">
-          <span className="opacity-80">Visibles seulement avec le thème Aqua.</span>
-          <Button variant="ghost" className="h-7 px-2 underline" onClick={() => setPalette('aqua')}>Activer</Button>
+          <span className="opacity-80">Visibles seulement avec le thème Aero.</span>
+          <Button variant="ghost" className="h-7 px-2 underline" onClick={() => setPalette('aero')}>Activer</Button>
         </div>
       )}
 

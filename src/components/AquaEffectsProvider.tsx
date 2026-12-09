@@ -13,7 +13,7 @@ import AquaNavSound from './AquaNavSound'
 
 type AquaEffectsContextValue = {
   effects: Set<AquaEffectId>
-  /** True when the effect is switched on AND the Aqua palette is active */
+  /** True when the effect is switched on AND the Aero palette is active */
   isOn: (id: AquaEffectId) => boolean
   toggle: (id: AquaEffectId) => void
   setAll: (on: boolean) => void
@@ -88,7 +88,7 @@ export function AquaEffectsProvider({ children }: { children: React.ReactNode })
 
   const value = useMemo<AquaEffectsContextValue>(() => ({
     effects,
-    isOn: (id) => palette === 'aqua' && effects.has(id),
+    isOn: (id) => palette === 'aero' && effects.has(id),
     toggle,
     setAll,
     resetDefaults,

@@ -93,7 +93,7 @@ uniform float u_time;
 uniform float u_dark;
 uniform vec3 u_pointer;  // css px, lamp strength
 
-void main() {
+vec3 day() {
   vec2 px = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y) / u_res * u_view;
   vec2 uv = px / u_view;
   float asp = u_view.x / u_view.y;
@@ -118,13 +118,6 @@ void main() {
   col += sun * (exp(-sd * 9.0) * 0.9 + exp(-sd * 2.5) * 0.25) * mix(1.0, 0.45, u_dark);
   col += sun * rays * exp(-sd * 2.2) * 0.22 * (1.0 - u_dark * 0.7);
   col += sun * smoothstep(0.036 + aa, 0.036, sd) * mix(0.7, 0.5, u_dark);
-
-  // Stars (night)
-  vec2 cell = floor(px / 26.0);
-  float hs = hash(cell);
-  vec2 off = vec2(hash(cell + 3.1), hash(cell + 7.7)) * 0.8 + 0.1;
-  float star = step(0.88, hs) * smoothstep(0.09, 0.0, length(fract(px / 26.0) - off)) * (0.55 + 0.45 * sin(t * 2.0 + hs * 40.0));
-  col += star * u_dark * (1.0 - smoothstep(0.35, 0.75, g));
 
   // Clouds, lit from above
   vec2 cp = vec2(ap.x * 1.3 + t * 0.012, ap.y * 2.6);
@@ -181,9 +174,111 @@ void main() {
   float pd = length(ap - pp);
   col += mix(vec3(1.0), vec3(0.35, 0.85, 1.0), u_dark) * exp(-pd * pd * 30.0) * 0.16 * u_pointer.z;
 
-  gl_FragColor = vec4(col, 1.0);
+  return col;
+}
+
+// Night: aurora borealis over black hills
+vec3 night() {
+  vec2 px = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y) / u_res * u_view;
+  vec2 uv = px / u_view;
+  float asp = u_view.x / u_view.y;
+  vec2 ap = vec2(uv.x * asp, uv.y);
+  float g = uv.y;
+  float t = u_time;
+  float aa = 1.5 / u_view.y;
+  vec2 pp = u_pointer.xy / u_view.y;
+  float lamp = u_pointer.z;
+
+  // Deep indigo sky, a faint teal glow at the horizon, a hint of milky way
+  vec3 col = mix(vec3(0.01, 0.008, 0.045), vec3(0.03, 0.025, 0.12), smoothstep(0.0, 0.6, g));
+  col = mix(col, vec3(0.015, 0.1, 0.13), smoothstep(0.55, 0.86, g));
+  col += vec3(0.05, 0.035, 0.11) * smoothstep(0.5, 0.8, fbm(vec2(ap.x * 1.5 - ap.y * 0.8, ap.y * 3.0) + 7.0)) * (1.0 - g);
+
+  // Stars on two layers, twinkling
+  for (int l = 0; l < 2; l++) {
+    float fl = float(l);
+    float sc = mix(23.0, 51.0, fl);
+    vec2 sp = px / sc + fl * 17.0;
+    vec2 cell = floor(sp);
+    float hs = hash(cell);
+    vec2 off = vec2(hash(cell + 3.1), hash(cell + 7.7)) * 0.8 + 0.1;
+    vec2 dp = (fract(sp) - off) * sc;
+    float size = mix(0.9, 1.5, fl);
+    float tw = 0.55 + 0.45 * sin(t * (1.0 + hs * 3.0) + hs * 40.0);
+    float star = step(mix(0.8, 0.9, fl), hs) * exp(-dot(dp, dp) / (size * size)) * tw;
+    // The brightest get a small cross flare
+    star += step(0.985, hs) * (exp(-abs(dp.x) * 0.9) * exp(-dp.y * dp.y * 2.0) + exp(-abs(dp.y) * 0.9) * exp(-dp.x * dp.x * 2.0)) * 0.35 * tw;
+    col += vec3(0.85, 0.9, 1.0) * star * (1.0 - smoothstep(0.55, 0.82, g));
+  }
+
+  // Crescent moon with a soft halo
+  vec2 mp = vec2(0.82 * asp, 0.12);
+  float md = length(ap - mp);
+  float disc = smoothstep(0.03 + aa, 0.03, md);
+  float bite = smoothstep(0.03 + aa, 0.03, length(ap - mp - vec2(0.013, -0.009)));
+  col += vec3(0.92, 0.96, 1.0) * disc * (1.0 - bite * 0.93);
+  col += vec3(0.5, 0.6, 1.0) * (exp(-md * 14.0) * 0.1 + exp(-md * 40.0) * 0.12);
+
+  // Aurora curtains: a bright lower edge, rays fading upward from green to violet,
+  // swaying slowly and leaning toward the pointer
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float x = ap.x;
+    float base = 0.36 + fi * 0.09 + 0.1 * sin(x * 1.3 + t * 0.06 + fi * 2.3) + 0.05 * sin(x * 3.1 - t * 0.09 + fi) + 0.22 * (fbm(vec2(x * 1.2 + fi * 5.0, t * 0.04)) - 0.5);
+    float bend = exp(-pow((x - pp.x) / 0.25, 2.0)) * lamp;
+    base += (pp.y - base) * bend * 0.25;
+    float above = base - ap.y;
+    float height = 0.26 + 0.2 * noise(vec2(x * 1.6 + fi * 3.0, t * 0.05));
+    float rays = 0.5 + 0.5 * noise(vec2(x * 55.0 + fi * 13.0 + fbm(vec2(x * 3.0, t * 0.1)) * 6.0, t * 0.25));
+    rays *= 0.55 + 0.45 * noise(vec2(x * 9.0 - t * 0.15, fi * 7.0));
+    float curtain = above > 0.0 ? exp(-above / height * 1.5) : exp(above * 70.0);
+    float edge = exp(-abs(above) * 140.0);
+    float hh = clamp(above / height, 0.0, 1.0);
+    vec3 ac = mix(vec3(0.15, 1.0, 0.5), mix(vec3(0.05, 0.85, 0.8), vec3(0.7, 0.3, 1.0), smoothstep(0.25, 0.85, hh)), smoothstep(0.0, 0.35, hh));
+    float strength = (0.85 - fi * 0.2) * (1.0 + bend * 0.8) * (0.7 + 0.3 * sin(x * 2.0 + t * 0.13 + fi * 4.0));
+    col += ac * (curtain * rays * 0.6 + edge * 0.45 * rays) * strength;
+  }
+
+  // Green glow along the horizon
+  col += vec3(0.05, 0.4, 0.28) * exp(-abs(g - 0.83) * 14.0) * 0.3;
+
+  // Back hill: silhouette with a teal rim
+  float hb = 0.84 + 0.055 * cos((ap.x - 0.25 * asp) * 2.2);
+  float eb = g - hb;
+  vec3 hillB = mix(vec3(0.02, 0.06, 0.07), vec3(0.008, 0.02, 0.03), smoothstep(0.0, 0.12, eb));
+  hillB += vec3(0.2, 0.95, 0.7) * exp(-max(eb, 0.0) * 130.0) * 0.4;
+  col = mix(col, hillB, smoothstep(0.0, aa, eb));
+
+  // Front hill: glossy black with a lime rim and the aurora's green sheen
+  float hf = 0.9 + 0.045 * cos((ap.x - 0.85 * asp) * 1.8) - 0.02 * sin(ap.x * 3.1);
+  float ef = g - hf;
+  vec3 hillF = mix(vec3(0.015, 0.04, 0.035), vec3(0.004, 0.012, 0.01), smoothstep(0.0, 0.1, ef));
+  hillF += vec3(0.55, 1.0, 0.35) * exp(-max(ef, 0.0) * 170.0) * 0.75;
+  hillF += vec3(0.2, 0.9, 0.55) * exp(-pow((ef - 0.014) * 150.0, 2.0)) * (0.12 + 0.1 * sin(ap.x * 3.0 + 1.0));
+  hillF *= 0.92 + 0.12 * noise(vec2(ap.x * 260.0, ef * 14.0));
+  col = mix(col, hillF, smoothstep(0.0, aa, ef));
+
+  // Fireflies over the hills
+  for (int i = 0; i < 10; i++) {
+    float fi = float(i);
+    vec2 fp = vec2((fract(hash(vec2(fi, 4.0)) + t * 0.006 * (hash(vec2(fi, 5.0)) - 0.5)) * 1.1 - 0.05) * asp, 0.72 + 0.16 * hash(vec2(fi, 6.0)) + 0.015 * sin(t * 0.7 + fi * 2.0));
+    vec2 fd = (ap - fp) * u_view.y;
+    float blink = pow(0.5 + 0.5 * sin(t * 1.3 + fi * 3.0), 4.0);
+    float fr = dot(fd, fd);
+    col += vec3(0.7, 1.0, 0.3) * (exp(-fr / 5.0) + exp(-sqrt(fr) / 12.0) * 0.25) * blink;
+  }
+
+  // Soft teal light under the pointer
+  float pd = length(ap - pp);
+  col += vec3(0.3, 0.9, 0.85) * exp(-pd * pd * 30.0) * 0.12 * lamp;
+  return col;
+}
+
+void main() {
+  gl_FragColor = vec4(u_dark > 0.5 ? night() : day(), 1.0);
 }
 `
+
 
 const BUBBLE_FRAGMENT = `${COMMON}
 #define MAXN ${MAX_DRAWN}
@@ -209,7 +304,7 @@ void main() {
   vec3 col = scene(px);
   vec3 add = vec3(0.0);
   vec3 lDef = normalize(vec3(-0.55, 0.7, 0.55));
-  vec3 halo = mix(vec3(1.0), vec3(0.45, 0.9, 1.0), u_dark);
+  vec3 halo = mix(vec3(1.0), vec3(0.45, 1.0, 0.8), u_dark);
   vec3 caustic = mix(vec3(0.8, 1.0, 0.85), vec3(0.35, 1.0, 0.75), u_dark);
 
   for (int i = 0; i < MAXN; i++) {
@@ -257,7 +352,7 @@ void main() {
     // Soap film: swirling rainbow, strongest at grazing angles
     float th = 0.4 + 0.3 * sin(q.x * 2.6 + u_time * 0.5 + b.w) + 0.25 * sin(q.y * 3.4 - u_time * 0.37 + b.w * 1.7) + 0.2 * sin((q.x + q.y) * 5.0 + u_time * 0.8) + fres * 0.9;
     vec3 film = 0.5 + 0.5 * cos(6.2832 * (th + vec3(0.0, 0.33, 0.67)));
-    vec3 env = mix(mix(vec3(0.6, 0.82, 1.0), vec3(0.08, 0.22, 0.42), u_dark), mix(vec3(1.0), vec3(0.5, 0.82, 1.0), u_dark), clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 env = mix(mix(vec3(0.6, 0.82, 1.0), vec3(0.06, 0.12, 0.3), u_dark), mix(vec3(1.0), vec3(0.45, 1.0, 0.75), u_dark), clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
     // multiplied in (shows on a pale sky), then added (shows on the night sky)
     c *= mix(vec3(1.0), 0.45 + 1.0 * film, (0.14 + 0.65 * fres) * (1.0 - 0.5 * u_dark));
     c += film * (0.03 + 0.45 * fres) * u_dark;

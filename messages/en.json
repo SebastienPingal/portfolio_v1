@@ -328,7 +328,7 @@
   },
   "ThemePicker": {
     "label": "Theme",
-    "aqua": "Aqua",
+    "aero": "Aero",
     "chrome": "Y2K Chrome",
     "synthwave": "Synthwave",
     "classic": "Classic"

@@ -1,4 +1,4 @@
-// 🫧 Optional Frutiger Aero upgrades for the Aqua palette, each one toggleable from
+// 🫧 Optional Frutiger Aero upgrades for the Aero palette, each one toggleable from
 // the hidden effects panel (Alt+Shift+A, or ?fx in the URL).
 // Active effects are mirrored on <html data-aqua-fx="id id ..."> so CSS can key on
 // [data-aqua-fx~="id"]; the sound flag is also read by AeroBackground (bubble pops).
@@ -11,7 +11,7 @@ export const AQUA_EFFECTS = [
   { id: 'glowtype', group: 'Typo & détails', label: 'Titres lumineux', hint: 'Lueur blanche + police arrondie' },
   { id: 'orb', group: 'Typo & détails', label: 'Avatar orbe', hint: 'Reflet de verre sur la photo' },
   { id: 'lime', group: 'Typo & détails', label: 'Accent vert lime', hint: 'Le duo bleu + vert du style' },
-  { id: 'scrollbar', group: 'Typo & détails', label: 'Barre de défilement Aqua', hint: 'Poignée en gel bleu' },
+  { id: 'scrollbar', group: 'Typo & détails', label: 'Barre de défilement Aero', hint: 'Poignée en gel bleu' },
   { id: 'sound', group: 'Gadgets', label: 'Son XMB', hint: '« Tic » sur la navigation, « plop » des bulles' },
 ] as const
 

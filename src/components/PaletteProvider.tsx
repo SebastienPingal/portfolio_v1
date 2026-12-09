@@ -1,7 +1,7 @@
 'use client'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 
-import { DEFAULT_PALETTE, PALETTE_STORAGE_KEY, isPalette, type Palette } from '@/lib/palette'
+import { DEFAULT_PALETTE, PALETTE_STORAGE_KEY, isPalette, migratePalette, type Palette } from '@/lib/palette'
 
 type PaletteContextValue = {
   palette: Palette
@@ -18,7 +18,7 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(PALETTE_STORAGE_KEY)
+      const stored = migratePalette(localStorage.getItem(PALETTE_STORAGE_KEY))
       if (isPalette(stored)) setPaletteState(stored)
     } catch {}
   }, [])

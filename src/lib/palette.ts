@@ -2,14 +2,17 @@
 // The active palette is mirrored on <html data-palette="...">, which globals.css keys on.
 // Kept out of the 'use client' provider so the server layout can import real values.
 
-export const PALETTES = ['aqua', 'chrome', 'synthwave', 'classic'] as const
+export const PALETTES = ['aero', 'chrome', 'synthwave', 'classic'] as const
 export type Palette = (typeof PALETTES)[number]
 
-export const DEFAULT_PALETTE: Palette = 'aqua'
+export const DEFAULT_PALETTE: Palette = 'aero'
 export const PALETTE_STORAGE_KEY = 'theme-palette'
 
 export const isPalette = (value: unknown): value is Palette =>
   typeof value === 'string' && (PALETTES as readonly string[]).includes(value)
 
+// The Aero palette used to be called 'aqua': visitors who picked it keep it
+export const migratePalette = (value: string | null) => (value === 'aqua' ? 'aero' : value)
+
 // 🎯 Inline script run before paint so a stored palette doesn't flash the default one
-export const paletteInitScript = `(function(){try{var p=localStorage.getItem('${PALETTE_STORAGE_KEY}');if(${JSON.stringify(PALETTES)}.indexOf(p)>-1)document.documentElement.setAttribute('data-palette',p)}catch(e){}})()`
+export const paletteInitScript = `(function(){try{var p=localStorage.getItem('${PALETTE_STORAGE_KEY}');if(p==='aqua')p='aero';if(${JSON.stringify(PALETTES)}.indexOf(p)>-1)document.documentElement.setAttribute('data-palette',p)}catch(e){}})()`
