@@ -26,7 +26,7 @@ const MobileNavMenu = ({ workPosts, blogPosts, externalLinks }: MobileNavMenuPro
   }
 
   return (
-    <div className="sm:hidden z-20 w-full fixed backdrop-blur-md bottom-0 left-0">
+    <div className="site-nav-mobile sm:hidden z-20 w-full fixed backdrop-blur-md bottom-0 left-0">
       <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
         <DropdownMenuTrigger className="h-10 w-full" asChild>
           <Button className="w-full rounded-none" asChild>

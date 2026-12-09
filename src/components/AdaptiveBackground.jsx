@@ -1,11 +1,12 @@
 "use client"
 import { useState, useEffect } from 'react'
+import { usePathname } from 'next/navigation'
 import PerlinBackground from './perlinBackground.jsx'
 import DitheredPerlinBackground from './DitheredPerlinBackground.jsx'
 import AeroBackground from './AeroBackground.jsx'
 import ChromeBackground from './ChromeBackground.jsx'
 import SynthwaveBackground from './SynthwaveBackground.jsx'
-import PaperBackground from './PaperBackground.jsx'
+import OccultBackground from './OccultBackground.jsx'
 import { usePalette } from './PaletteProvider'
 import { useAquaEffects } from './AquaEffectsProvider'
 
@@ -13,6 +14,7 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
   const [backgroundType, setBackgroundType] = useState(defaultType)
   const { palette } = usePalette()
   const { isOn } = useAquaEffects()
+  const pathname = usePathname()
   // Server render and hydration only know the default palette: wait for the stored one
   // (read in the same commit) so the default background is not booted then thrown away
   const [mounted, setMounted] = useState(false)
@@ -39,8 +41,9 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
   // 🌅 Synthwave palette: neon ocean under a striped sun, rippled by clicks
   if (palette === 'synthwave') return <SynthwaveBackground className={className} />
 
-  // 📄 Papercraft palette: low-poly paper valley (three.js), pointer as the light
-  if (palette === 'paper') return <PaperBackground className={className} />
+  // 🕯️ Candlelit table: the home page is the 3D table itself (OccultHome), the other
+  // pages are read over an ambient view of it
+  if (palette === 'occult') return pathname === '/' ? null : <OccultBackground className={className} />
 
   // 🫧 Aero palette: Frutiger Aero sky with XXL glass bubbles to push, pop and blow
   if (palette === 'aero') return <AeroBackground className={className} sound={isOn('sound')} />

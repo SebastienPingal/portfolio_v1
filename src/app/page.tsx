@@ -5,6 +5,7 @@ import LandingPage from './LandingPage'
 import { getStacks, getProjects } from './actions'
 import { auth } from './api/auth/[...nextauth]/auth'
 import ContactSection from '@/components/ContactSection'
+import OccultHome from '@/components/OccultHome'
 
 export default async function Home() {
   const t = await getTranslations('LandingPage')
@@ -51,6 +52,9 @@ export default async function Home() {
       <Suspense fallback={<div className="w-full animate-pulse" />}>
         <LandingPage stacks={stacks} session={session} projects={projects} />
       </Suspense>
+
+      {/* 🕯️ Candlelit table theme: the same content as 3D objects on a table */}
+      <OccultHome projects={projects} stacks={stacks} />
     </div>
   )
 }

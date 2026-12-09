@@ -331,7 +331,14 @@
     "aero": "Aero",
     "chrome": "Chrome Y2K",
     "synthwave": "Synthwave",
-    "paper": "Papier 3D",
+    "occult": "Table occulte",
     "classic": "Classique"
+  },
+  "OccultTable": {
+    "hint": "Faites défiler pour parcourir la table · cliquez sur un objet",
+    "explore": "Explorer",
+    "openLink": "Ouvrir le lien",
+    "openProject": "Voir le projet",
+    "close": "Reposer"
   }
 }

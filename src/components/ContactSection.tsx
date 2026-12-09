@@ -4,6 +4,7 @@ import { Calendar, Mail, Send } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useState } from "react"
 import ContactForm from "./ContactForm"
+import { SCHEDULE_URL } from "@/lib/contact"
 
 export default function ContactSection({ compact = false }: { compact?: boolean }) {
   const t = useTranslations('Contact')
@@ -27,7 +28,7 @@ export default function ContactSection({ compact = false }: { compact?: boolean 
             variant="shine"
             size="lg"
             className={`flex gap-4 h-auto ${compact ? 'text-lg px-6 py-4' : 'text-xl p-8'}`}
-            onClick={() => window.open('https://cal.com/sebastienpingal/prise-de-contact', '_blank')}
+            onClick={() => window.open(SCHEDULE_URL, '_blank')}
           >
             <Calendar className={compact ? "w-6 h-6" : "w-8 h-8"} />
             {t('schedule')}

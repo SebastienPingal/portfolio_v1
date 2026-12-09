@@ -8,10 +8,10 @@ import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
 
 // Entries that are not professional positions (personal projects, non-tech career)
-const EXCLUDED_PLACES = ['mon bureau', 'my office', 'expérience antérieure (hors tech)', 'prior experience (non-tech)']
+export const EXCLUDED_PLACES = ['mon bureau', 'my office', 'expérience antérieure (hors tech)', 'prior experience (non-tech)']
 
 // Strip the stack details in parentheses to keep titles short on the landing page
-const shortTitle = (title: string | null) => title?.replace(/\s*\([^)]*\)/g, '').trim() ?? ''
+export const shortTitle = (title: string | null) => title?.replace(/\s*\([^)]*\)/g, '').trim() ?? ''
 
 export default function ExperienceSection() {
   const t = useTranslations('LandingPage.experience')

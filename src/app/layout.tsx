@@ -6,7 +6,7 @@ import { headers } from 'next/headers'
 
 // Local styles and fonts
 import "./globals.css"
-import { cereal, aquaRounded, synthwaveDisplay, paperDisplay } from './font'
+import { cereal, aquaRounded, synthwaveDisplay, occultSerif, occultCaps } from './font'
 
 // Local providers
 import SessionProvider from "./SessionProvider"
@@ -75,7 +75,7 @@ export default async function RootLayout({
 
   return (
     <html lang={locale} data-palette={DEFAULT_PALETTE} data-aqua-fx={DEFAULT_AQUA_FX_ATTR} suppressHydrationWarning>
-      <body className={`${cereal.className} ${aquaRounded.variable} ${synthwaveDisplay.variable} ${paperDisplay.variable}`}>
+      <body className={`${cereal.className} ${aquaRounded.variable} ${synthwaveDisplay.variable} ${occultSerif.variable} ${occultCaps.variable}`}>
         <script dangerouslySetInnerHTML={{ __html: `${paletteInitScript};${aquaEffectsInitScript}` }} />
         <Script defer src="https://cloud.umami.is/script.js" data-website-id="93d15f75-6182-4d42-9109-5b7d91dddd52"></Script>
 
@@ -96,7 +96,7 @@ export default async function RootLayout({
                   </PageTransition>
                 </main>
               ) : (
-                <div className="min-h-screen overflow-x-clip relative">
+                <div className="site-shell min-h-screen overflow-x-clip relative">
                   {/* Desktop theme/language togglers */}
                   <div className="hidden sm:flex glassPanel fixed top-10 right-10 z-30 rounded-full">
                     <ThemeToggler />
@@ -112,7 +112,7 @@ export default async function RootLayout({
                   </div>
 
                   {/* Desktop navbar */}
-                  <Navbar workPosts={workPosts} blogPosts={blogPosts} externalLinks={externalLinks} className="hidden sm:flex fixed z-20 h-screen" />
+                  <Navbar workPosts={workPosts} blogPosts={blogPosts} externalLinks={externalLinks} className="site-nav hidden sm:flex fixed z-20 h-screen" />
 
                   {/* Main content */}
                   <main className="w-full sm:w-[calc(100vw-14rem)] p-3 sm:p-8 pb-20 sm:pb-8 sm:ml-[14rem] max-w-5xl sm:left-[calc(50%-7rem)] sm:-translate-x-1/2 relative z-10">

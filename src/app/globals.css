@@ -876,336 +876,281 @@
   box-shadow: 0 0 0 1px var(--synth-magenta), 0 0 10px rgb(255 43 214 / 0.5);
 }
 
-/* ──────────────────────────────────────────────────────────────────────────
-   📄 Papercraft palette (data-palette="paper"). A low-poly paper valley in the
-   background (three.js), a cut-paper interface in front of it. Everything has
-   thickness: titles are layered paper cut-outs (ink, coral, teal), cards are
-   thick card stock with a cast shadow, buttons are paper tabs that press in.
-   The pointer is the light (src/lib/paper/paperUi.js): it sets the extrusion
-   direction (--paper-ex / --paper-ey) for every layer and shadow, and the card
-   under it lifts and tilts. Cards pop up like a pop-up book as they scroll in.
-   Cheap on purpose: opaque paper instead of backdrop blur, a static grain tile,
-   transforms and a few filters only on titles. Reuses the inert marker classes.
-   ────────────────────────────────────────────────────────────────────────── */
-
-/* Registered so they can transition (and, for the card ones, not be inherited by
-   nested cards) */
-@property --paper-ex { syntax: '<number>'; inherits: true; initial-value: 0.5; }
-@property --paper-ey { syntax: '<number>'; inherits: true; initial-value: 0.866; }
-@property --paper-rx { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-@property --paper-ry { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-@property --paper-fold { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-@property --paper-lift { syntax: '<length>'; inherits: false; initial-value: 0px; }
-@property --paper-cast { syntax: '<number>'; inherits: false; initial-value: 1; }
-
-:root[data-palette="paper"] {
-  --background: 36 45% 92%;
-  --foreground: 222 35% 18%;
-  --card: 40 55% 97%;
-  --card-foreground: 222 35% 18%;
-  --popover: 40 55% 97%;
-  --popover-foreground: 222 35% 18%;
-  --primary: 12 72% 54%;
-  --primary-foreground: 40 60% 98%;
-  --secondary: 172 40% 34%;
-  --secondary-foreground: 40 60% 98%;
-  --muted: 36 30% 86%;
-  --muted-foreground: 222 15% 40%;
-  --accent: 36 35% 84%;
-  --accent-foreground: 222 35% 18%;
-  --border: 34 30% 78%;
-  --input: 38 40% 95%;
-  --ring: 12 72% 54%;
-  --radius: 0.75rem;
-
-  /* card stock: edge (thickness) and the shadow it casts */
-  --paper-edge: #dcc6a2;
-  --paper-edge-deep: #b9976c;
-  --paper-shadow: rgb(70 45 20 / 0.28);
-  /* cut-paper titles: front face (lit / folded), then two coloured layers */
-  --paper-face: #22304f;
-  --paper-face-fold: #34446c;
-  --paper-layer-1: #ef6f4f;
-  --paper-layer-2: #2f8a80;
-  /* paper fibres (static SVG noise tile) */
-  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.33 0 0 0 0 0.18 0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-
-  /* the light swings smoothly when the pointer moves */
-  transition: --paper-ex 0.6s ease-out, --paper-ey 0.6s ease-out;
+/* ───────────── 🕯️ Candlelit table ─────────────
+   The home page is a 3D table (OccultHome + src/lib/occult); the other pages are read
+   over an ambient view of it. Day: parchment and ink under a cold dawn light. Night:
+   tanned leather and bone by candlelight. Wax red primary, brass secondary. */
+:root[data-palette="occult"] {
+  /* The table is dark wood by day too (the dawn light only cools it): the interface
+     stays light on dark in both modes, day panels a warmer, lighter leather */
+  --background: 24 34% 12%;
+  --foreground: 38 48% 90%;
+  --card: 24 30% 17%;
+  --card-foreground: 38 48% 90%;
+  --popover: 26 32% 15%;
+  --popover-foreground: 38 48% 90%;
+  --primary: 3 64% 42%;
+  --primary-foreground: 38 60% 94%;
+  --secondary: 26 28% 24%;
+  --secondary-foreground: 38 48% 90%;
+  --muted: 26 24% 22%;
+  --muted-foreground: 34 26% 70%;
+  --accent: 28 30% 26%;
+  --accent-foreground: 38 48% 92%;
+  --border: 32 34% 32%;
+  --input: 26 26% 20%;
+  --ring: 38 70% 52%;
+  --occult-brass: linear-gradient(180deg, #fff0c0 0%, #e0b25c 38%, #9a6420 62%, #f0cc7a 100%);
+  --occult-brass-line: #b8862e;
+  --occult-wax: #8c1c16;
+  --occult-panel: linear-gradient(180deg, rgb(70 46 30 / 0.92) 0%, rgb(46 30 20 / 0.92) 100%);
+  --occult-panel-shadow: 0 18px 40px -18px rgb(10 4 0 / 0.85);
 }
 
-:root.dark[data-palette="paper"] {
-  --background: 232 38% 11%;
-  --foreground: 38 45% 92%;
-  --card: 232 30% 17%;
-  --card-foreground: 38 45% 92%;
-  --popover: 232 32% 14%;
-  --popover-foreground: 38 45% 92%;
-  --primary: 14 85% 65%;
-  --primary-foreground: 232 40% 10%;
-  --secondary: 170 45% 50%;
-  --secondary-foreground: 232 40% 10%;
-  --muted: 232 25% 20%;
-  --muted-foreground: 230 20% 72%;
-  --accent: 232 28% 24%;
-  --accent-foreground: 38 45% 92%;
-  --border: 232 25% 26%;
-  --input: 232 30% 15%;
-  --ring: 14 85% 65%;
-
-  --paper-edge: #0e1226;
-  --paper-edge-deep: #060812;
-  --paper-shadow: rgb(0 0 0 / 0.55);
-  --paper-face: #fbf2df;
-  --paper-face-fold: #e2d0ac;
-  --paper-layer-1: #f07a5a;
-  --paper-layer-2: #2c9c8e;
-  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.85 0 0 0 0 0.85 0 0 0 0 1 0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+:root.dark[data-palette="occult"] {
+  --background: 22 40% 5%;
+  --foreground: 38 42% 86%;
+  --card: 20 32% 10%;
+  --card-foreground: 38 42% 86%;
+  --popover: 20 34% 8%;
+  --popover-foreground: 38 42% 86%;
+  --primary: 3 64% 42%;
+  --primary-foreground: 38 60% 92%;
+  --secondary: 22 28% 16%;
+  --secondary-foreground: 38 42% 86%;
+  --muted: 22 26% 14%;
+  --muted-foreground: 34 22% 62%;
+  --accent: 22 30% 18%;
+  --accent-foreground: 38 42% 86%;
+  --border: 26 30% 22%;
+  --input: 22 28% 14%;
+  --ring: 38 70% 52%;
+  --occult-panel: linear-gradient(180deg, rgb(38 22 14 / 0.92) 0%, rgb(22 12 8 / 0.92) 100%);
+  --occult-panel-shadow: 0 20px 44px -18px rgb(0 0 0 / 0.95);
 }
 
-/* Sky behind the 3D valley until its first frame (or if WebGL is missing) */
-:root[data-palette="paper"] body::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 100vh;
-  height: 100lvh;
-  z-index: -20;
-  pointer-events: none;
-  background: linear-gradient(180deg, #8fc3d8 0%, #cfe3dc 26%, #f5e0c3 46%, #e9dcbf 58%, #a7c46a 76%, #73a35a 100%);
+/* Sidebar: a leather strip along the table's edge */
+:root[data-palette="occult"] .site-nav {
+  background-color: transparent;
+  background-image: var(--occult-panel);
+  border-right: 1px solid var(--occult-brass-line);
+  box-shadow: var(--occult-panel-shadow);
 }
 
-:root.dark[data-palette="paper"] body::before {
-  background: linear-gradient(180deg, #080c26 0%, #1a1d4a 26%, #3f3768 46%, #2d2a52 58%, #1d2a3a 76%, #111a24 100%);
+:root[data-palette="occult"] .site-nav-mobile {
+  background-image: var(--occult-panel);
+  border-top: 1px solid var(--occult-brass-line);
 }
 
-/* Titles: layered paper cut-outs. The front face is folded across each line (lit
-   top, shaded bottom), then a coral and a teal layer stacked behind it, offset
-   away from the light (compounded drop-shadows, sized in em), then a soft cast
-   shadow. The whole title turns slightly away from the light too. */
-:root[data-palette="paper"] :is(h1, h2) {
-  font-family: var(--font-paper), system-ui, sans-serif;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.12;
+/* Text that sits straight on the table keeps a dark halo */
+:root[data-palette="occult"] .site-shell > main {
+  text-shadow: 0 1px 2px rgb(10 4 0 / 0.6);
+}
+
+/* Until the table is up (and if WebGL fails), a dark room */
+:root[data-palette="occult"] body {
+  background: radial-gradient(ellipse at 50% 35%, #4a2a12 0%, #1d120a 50%, #080504 100%) fixed;
+}
+
+/* Titles: engraved brass small caps */
+:root[data-palette="occult"] :is(h1, h2.text-5xl) {
+  font-family: var(--font-occult-caps), Georgia, serif;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  background-image: linear-gradient(176deg, var(--paper-face) 0 54%, var(--paper-face-fold) 54% 100%);
-  background-origin: content-box;
+  background-image: var(--occult-brass);
   background-size: 100% 1lh;
   background-repeat: repeat-y;
   -webkit-background-clip: text;
   background-clip: text;
-  --paper-sx: calc(var(--paper-ex) * 0.032em);
-  --paper-sy: calc(var(--paper-ey) * 0.032em);
-  filter:
-    drop-shadow(var(--paper-sx) var(--paper-sy) 0 var(--paper-layer-1))
-    drop-shadow(var(--paper-sx) var(--paper-sy) 0 var(--paper-layer-1))
-    drop-shadow(var(--paper-sx) var(--paper-sy) 0 var(--paper-layer-2))
-    drop-shadow(var(--paper-sx) var(--paper-sy) 0 var(--paper-layer-2))
-    drop-shadow(calc(var(--paper-sx) * 4) calc(var(--paper-sy) * 5) 0.08em var(--paper-shadow));
-  transform: perspective(900px) rotateX(calc(var(--paper-ey) * 5deg)) rotateY(calc(var(--paper-ex) * -6deg));
-  /* room for the layers, or the gradient box crops them */
-  padding: 0.04em 0.12em 0.12em 0.04em;
-  margin-inline: -0.04em -0.12em;
-}
-
-/* Touch screens: no pointer light to follow, and the 3D turn makes the layered
-   filters rasterise blurry on high-density screens. Flat, crisp titles there. */
-@media (hover: none) {
-  :root[data-palette="paper"] :is(h1, h2) {
-    transform: none;
-  }
-}
-
-/* Card titles: a single coral layer */
-:root[data-palette="paper"] h3 {
-  font-family: var(--font-paper), system-ui, sans-serif;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  filter:
-    drop-shadow(calc(var(--paper-ex) * 1px) calc(var(--paper-ey) * 1px) 0 var(--paper-layer-1))
-    drop-shadow(calc(var(--paper-ex) * 1px) calc(var(--paper-ey) * 1px) 0 var(--paper-layer-1));
-}
-
-/* Cards: thick card stock. Opaque paper with fibres and a top light, an edge
-   stacked away from the light and a cast shadow that grows when lifted. */
-:root[data-palette="paper"] .glassPanel {
-  --paper-ex-px: calc(var(--paper-ex) * 1px);
-  --paper-ey-px: calc(var(--paper-ey) * 1px);
-  background-color: hsl(var(--card) / 0.96);
-  background-image:
-    var(--paper-grain),
-    linear-gradient(176deg, rgb(255 255 255 / 0.4) 0%, rgb(255 255 255 / 0) 45%);
-  backdrop-filter: none;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.65),
-    calc(var(--paper-ex-px) * 1.5) calc(var(--paper-ey-px) * 1.5) 0 var(--paper-edge),
-    calc(var(--paper-ex-px) * 3) calc(var(--paper-ey-px) * 3) 0 var(--paper-edge),
-    calc(var(--paper-ex-px) * 4.5) calc(var(--paper-ey-px) * 4.5) 0 var(--paper-edge),
-    calc(var(--paper-ex-px) * 6) calc(var(--paper-ey-px) * 6) 0 var(--paper-edge-deep),
-    calc(var(--paper-ex-px) * 16 * var(--paper-cast)) calc(var(--paper-ey-px) * 20 * var(--paper-cast)) calc(18px * var(--paper-cast)) -6px var(--paper-shadow);
-}
-
-:root.dark[data-palette="paper"] .glassPanel {
-  background-image:
-    var(--paper-grain),
-    linear-gradient(176deg, rgb(200 210 255 / 0.08) 0%, rgb(200 210 255 / 0) 45%);
-  box-shadow:
-    inset 0 1px 0 rgb(220 225 255 / 0.12),
-    calc(var(--paper-ex-px) * 1.5) calc(var(--paper-ey-px) * 1.5) 0 var(--paper-edge),
-    calc(var(--paper-ex-px) * 3) calc(var(--paper-ey-px) * 3) 0 var(--paper-edge),
-    calc(var(--paper-ex-px) * 4.5) calc(var(--paper-ey-px) * 4.5) 0 var(--paper-edge),
-    calc(var(--paper-ex-px) * 6) calc(var(--paper-ey-px) * 6) 0 var(--paper-edge-deep),
-    calc(var(--paper-ex-px) * 16 * var(--paper-cast)) calc(var(--paper-ey-px) * 20 * var(--paper-cast)) calc(18px * var(--paper-cast)) -6px var(--paper-shadow);
-}
-
-/* Project cards keep their hover border in the accent colour */
-:root[data-palette="paper"] .glassPanel.border-2:hover {
-  border-color: hsl(var(--primary));
-}
-
-/* Card motion: lift + tilt under the pointer, pop-up on scroll. Not on pills,
-   fixed bars, sticky asides or tooltips (a transform would break them). */
-:root[data-palette="paper"] .glassPanel:not(.rounded-full, .fixed, .sticky, [data-side]) {
-  /* tilt around the centre, fold (pop-up) hinged on the bottom edge */
-  transform:
-    perspective(1200px)
-    translateZ(var(--paper-lift))
-    rotateX(var(--paper-rx))
-    rotateY(var(--paper-ry))
-    translateY(50%)
-    rotateX(var(--paper-fold))
-    translateY(-50%);
-  transition:
-    --paper-rx 0.35s ease-out,
-    --paper-ry 0.35s ease-out,
-    --paper-lift 0.35s ease-out,
-    --paper-cast 0.35s ease-out,
-    border-color 0.3s ease;
-}
-
-:root[data-palette="paper"] .glassPanel[data-paper-hot] {
-  --paper-lift: 18px;
-  --paper-cast: 1.7;
-}
-
-/* Pop-up book: cards stand up from lying flat as they scroll into view
-   (scroll-driven animation, no JS; browsers without it just show them) */
-@keyframes paper-pop-up {
-  from { --paper-fold: 62deg; opacity: 0; }
-  60% { opacity: 1; }
-  to { --paper-fold: 0deg; opacity: 1; }
-}
-
-@supports (animation-timeline: view()) {
-  :root[data-palette="paper"] .glassPanel:not(.rounded-full, .fixed, .sticky, [data-side]) {
-    animation: paper-pop-up linear both;
-    animation-timeline: view();
-    animation-range: entry 0% entry 80%;
-  }
-}
-
-/* Paper tabs (buttons, badges, active nav item): a coloured sheet on a darker edge.
-   Buttons lift on hover and press flat on click. */
-:root[data-palette="paper"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) {
-  --paper-face-bg: var(--primary);
-  --paper-face-fg: var(--primary-foreground);
-  --paper-depth: 3px;
-  color: hsl(var(--paper-face-fg));
+  /* (a text-shadow would show through the clipped letters: the relief is a filter) */
   text-shadow: none;
-  background-color: hsl(var(--paper-face-bg));
-  background-image: var(--paper-grain), linear-gradient(176deg, rgb(255 255 255 / 0.22) 0%, rgb(255 255 255 / 0) 50%);
-  backdrop-filter: none;
-  border-radius: 0.6rem;
-  box-shadow:
-    calc(var(--paper-ex) * var(--paper-depth)) calc(var(--paper-ey) * var(--paper-depth)) 0 color-mix(in srgb, hsl(var(--paper-face-bg)) 62%, black),
-    calc(var(--paper-ex) * var(--paper-depth) * 3) calc(var(--paper-ey) * var(--paper-depth) * 3.5) 10px -4px var(--paper-shadow);
-  transition: translate 0.15s ease-out, box-shadow 0.15s ease-out, filter 0.2s ease;
+  filter: drop-shadow(0 2px 0 rgb(30 12 2 / 0.85)) drop-shadow(0 0 14px rgb(255 170 60 / 0.25));
 }
 
-:root[data-palette="paper"] :is(.aqua-gel, .aqua-pill):is(.aqua-gel-secondary, .aqua-pill-secondary) {
-  --paper-face-bg: var(--secondary);
-  --paper-face-fg: var(--secondary-foreground);
+:root[data-palette="occult"] :is(h2, h3, .font-bold) {
+  font-family: var(--font-occult), Georgia, serif;
 }
 
-:root[data-palette="paper"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) :is(a, svg) {
-  color: inherit;
-}
-
-:root[data-palette="paper"] .aqua-gel:hover {
-  --paper-depth: 5px;
-  translate: calc(var(--paper-ex) * -2px) calc(var(--paper-ey) * -2px);
-  filter: brightness(1.05);
-}
-
-:root[data-palette="paper"] .aqua-gel:active {
-  --paper-depth: 0.5px;
-  translate: calc(var(--paper-ex) * 2.5px) calc(var(--paper-ey) * 2.5px);
-}
-
-/* Badges: thin stickers, stuck on a little askew */
-:root[data-palette="paper"] .aqua-pill {
-  --paper-depth: 2px;
-  rotate: -2.5deg;
-}
-
-/* Sidebar: paper hover, the heading rows stay flat */
-:root[data-palette="paper"] .aqua-nav-item {
-  border-radius: 0.6rem;
-  transition: translate 0.15s ease-out, box-shadow 0.15s ease-out, background-color 0.15s ease;
-}
-
-:root[data-palette="paper"] .aqua-nav-item:not(.aqua-nav-active):not(.aqua-nav-heading):hover {
-  color: hsl(var(--foreground));
-  background-color: hsl(var(--card));
-  background-image: var(--paper-grain);
-  translate: calc(var(--paper-ex) * -1.5px) calc(var(--paper-ey) * -1.5px);
-  box-shadow:
-    calc(var(--paper-ex) * 3px) calc(var(--paper-ey) * 3px) 0 var(--paper-edge),
-    calc(var(--paper-ex) * 9px) calc(var(--paper-ey) * 11px) 10px -4px var(--paper-shadow);
-}
-
-:root[data-palette="paper"] .aqua-nav-item.aqua-nav-heading:hover {
-  color: inherit;
+/* Panels: parchment by day, tanned leather by night, a brass hairline round the edge */
+:root[data-palette="occult"] :is(.glassPanel, .rounded-lg.border.bg-card) {
   background-color: transparent;
-}
-
-/* Avatar: a photo mounted on thick card, its edge and shadow following the light */
-:root[data-palette="paper"] .aqua-orb {
-  border-color: hsl(var(--card));
+  background-image: var(--occult-panel);
+  border: 1px solid var(--occult-brass-line);
   box-shadow:
-    calc(var(--paper-ex) * 3px) calc(var(--paper-ey) * 3px) 0 var(--paper-edge),
-    calc(var(--paper-ex) * 6px) calc(var(--paper-ey) * 6px) 0 var(--paper-layer-1),
-    calc(var(--paper-ex) * 9px) calc(var(--paper-ey) * 9px) 0 var(--paper-layer-2),
-    calc(var(--paper-ex) * 22px) calc(var(--paper-ey) * 26px) 24px -8px var(--paper-shadow);
+    inset 0 0 0 3px rgb(0 0 0 / 0.08),
+    inset 0 0 0 4px rgb(184 134 46 / 0.35),
+    var(--occult-panel-shadow);
+  backdrop-filter: none;
 }
 
-/* Timeline dots: little folded paper diamonds, two facets */
-:root[data-palette="paper"] .aqua-bead {
-  border-radius: 3px;
-  rotate: 45deg;
-  border-color: hsl(var(--card));
-  background-image: linear-gradient(90deg, color-mix(in srgb, hsl(var(--primary)) 78%, white) 50%, color-mix(in srgb, hsl(var(--primary)) 80%, black) 50%);
-  box-shadow: calc(var(--paper-ex) * 2px) calc(var(--paper-ey) * 2px) 0 var(--paper-edge-deep);
+/* Buttons and pills: red sealing wax, secondary in brass */
+:root[data-palette="occult"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) {
+  color: hsl(var(--primary-foreground));
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.4);
+  background-color: var(--occult-wax);
+  background-image: radial-gradient(ellipse at 35% 25%, rgb(255 140 110 / 0.35) 0%, rgb(255 140 110 / 0) 60%);
+  box-shadow:
+    inset 0 -2px 0 rgb(0 0 0 / 0.3),
+    0 6px 14px -8px rgb(0 0 0 / 0.8);
+  transition: filter 0.2s ease;
 }
 
-/* Links in text: the accent is a paper tone here, use the coral instead */
-:root[data-palette="paper"] :is(.markdown, .talking-logo) a {
-  color: hsl(var(--primary));
+:root[data-palette="occult"] :is(.aqua-gel, .aqua-pill):is(.aqua-gel-secondary, .aqua-pill-secondary) {
+  color: #2a1606;
+  text-shadow: 0 1px 0 rgb(255 240 200 / 0.5);
+  background-color: #c8963e;
+  background-image: var(--occult-brass);
+  border: none;
 }
 
-/* Reduced motion: a fixed light, no lift, tilt or pop-up */
-@media (prefers-reduced-motion: reduce) {
-  :root[data-palette="paper"],
-  :root[data-palette="paper"] .glassPanel,
-  :root[data-palette="paper"] :is(.aqua-gel, .aqua-nav-item) {
-    transition: none;
+:root[data-palette="occult"] :is(.aqua-gel, .aqua-pill, .aqua-nav-active) :is(a, svg) {
+  color: inherit;
+}
+
+:root[data-palette="occult"] .aqua-gel:hover {
+  filter: brightness(1.15);
+}
+
+:root[data-palette="occult"] .aqua-nav-item:not(.aqua-nav-active):not(.aqua-nav-heading):hover {
+  background-color: rgb(184 134 46 / 0.16);
+  background-image: none;
+}
+
+:root[data-palette="occult"] .aqua-orb {
+  border-color: #b8862e;
+  box-shadow: 0 0 0 3px #3a2010, 0 16px 34px -14px rgb(0 0 0 / 0.8);
+  filter: sepia(0.45);
+}
+
+:root[data-palette="occult"] .aqua-bead {
+  background-color: var(--occult-wax);
+  border-color: #b8862e;
+}
+
+/* ── 3D home page ── */
+.occult-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  touch-action: pan-y;
+}
+
+/* The page's own HTML stays in the DOM (screen readers, search engines, find in page)
+   but is clipped out of sight while the table is shown */
+:root.occult-scene :is(.site-shell > main, .site-nav, .site-nav-mobile) {
+  position: fixed !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.occult-hint {
+  position: fixed;
+  left: 50%;
+  bottom: max(1.5rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 25;
+  margin: 0;
+  padding: 0.4rem 1rem;
+  font-family: var(--font-occult), Georgia, serif;
+  font-style: italic;
+  font-size: 1rem;
+  color: #f2dcae;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.9), 0 0 12px rgb(255 160 60 / 0.35);
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+  animation: occult-breathe 3.2s ease-in-out infinite;
+  white-space: nowrap;
+}
+
+.occult-hint-hidden {
+  opacity: 0;
+  animation: none;
+}
+
+@keyframes occult-breathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+.occult-inspect-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  gap: 0.75rem;
+  animation: occult-rise 0.35s ease-out both;
+}
+
+/* The theme togglers step aside while an object is held up (on phones they sit right
+   where the inspect bar goes) */
+:root.occult-inspecting .site-shell > .glassPanel.fixed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 639px) {
+  /* above the mobile theme togglers */
+  .occult-hint {
+    bottom: 8rem;
+    font-size: 0.875rem;
+    white-space: normal;
+    width: max-content;
+    max-width: 90vw;
+    text-align: center;
   }
+}
 
-  :root[data-palette="paper"] .glassPanel:not(.rounded-full, .fixed, .sticky, [data-side]) {
+@keyframes occult-rise {
+  from { opacity: 0; transform: translate(-50%, 0.75rem); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.occult-bar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1.1rem;
+  border-radius: 0.4rem;
+  font-family: var(--font-occult), Georgia, serif;
+  font-size: 1rem;
+  color: #f6e6c4;
+  background: linear-gradient(180deg, rgb(48 28 16 / 0.92), rgb(24 13 8 / 0.92));
+  border: 1px solid #b8862e;
+  box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.9);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.occult-bar-button:hover {
+  border-color: #f0cc7a;
+  color: #fff4dc;
+}
+
+.occult-bar-button kbd {
+  font-family: inherit;
+  font-size: 0.75rem;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid rgb(184 134 46 / 0.6);
+  border-radius: 0.25rem;
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .occult-hint, .occult-inspect-bar {
     animation: none;
   }
 }

@@ -1,5 +1,5 @@
 import localFont from 'next/font/local'
-import { Bricolage_Grotesque, Nunito, Orbitron } from 'next/font/google'
+import { IM_Fell_English, IM_Fell_English_SC, Nunito, Orbitron } from 'next/font/google'
 
 export const cereal = localFont({
   src: [
@@ -55,11 +55,22 @@ export const synthwaveDisplay = Orbitron({
   preload: false,
 })
 
-// 📄 Chunky crafty face for the Papercraft cut-paper titles (loaded on demand)
-export const paperDisplay = Bricolage_Grotesque({
+
+// 🕯️ Old printed faces for the candlelit table: text drawn on the 3D cards, plates and
+// spines (canvas textures read the family from these variables), and the theme's HTML
+export const occultSerif = IM_Fell_English({
   subsets: ['latin'],
-  weight: ['800'],
-  variable: '--font-paper',
+  weight: ['400'],
+  style: ['normal', 'italic'],
+  variable: '--font-occult',
+  display: 'swap',
+  preload: false,
+})
+
+export const occultCaps = IM_Fell_English_SC({
+  subsets: ['latin'],
+  weight: ['400'],
+  variable: '--font-occult-caps',
   display: 'swap',
   preload: false,
 })
