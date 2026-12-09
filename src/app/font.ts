@@ -1,5 +1,5 @@
 import localFont from 'next/font/local'
-import { Nunito, Orbitron } from 'next/font/google'
+import { Bricolage_Grotesque, Nunito, Orbitron } from 'next/font/google'
 
 export const cereal = localFont({
   src: [
@@ -51,6 +51,15 @@ export const synthwaveDisplay = Orbitron({
   subsets: ['latin'],
   weight: ['900'],
   variable: '--font-synthwave',
+  display: 'swap',
+  preload: false,
+})
+
+// 📄 Chunky crafty face for the Papercraft cut-paper titles (loaded on demand)
+export const paperDisplay = Bricolage_Grotesque({
+  subsets: ['latin'],
+  weight: ['800'],
+  variable: '--font-paper',
   display: 'swap',
   preload: false,
 })

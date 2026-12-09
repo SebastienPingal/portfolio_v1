@@ -5,6 +5,7 @@ import DitheredPerlinBackground from './DitheredPerlinBackground.jsx'
 import AeroBackground from './AeroBackground.jsx'
 import ChromeBackground from './ChromeBackground.jsx'
 import SynthwaveBackground from './SynthwaveBackground.jsx'
+import PaperBackground from './PaperBackground.jsx'
 import { usePalette } from './PaletteProvider'
 import { useAquaEffects } from './AquaEffectsProvider'
 
@@ -37,6 +38,9 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
 
   // 🌅 Synthwave palette: neon ocean under a striped sun, rippled by clicks
   if (palette === 'synthwave') return <SynthwaveBackground className={className} />
+
+  // 📄 Papercraft palette: low-poly paper valley (three.js), pointer as the light
+  if (palette === 'paper') return <PaperBackground className={className} />
 
   // 🫧 Aero palette: Frutiger Aero sky with XXL glass bubbles to push, pop and blow
   if (palette === 'aero') return <AeroBackground className={className} sound={isOn('sound')} />

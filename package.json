@@ -63,6 +63,7 @@
     "resend": "^4.1.2",
     "tailwind-merge": "^2.6.0",
     "tailwindcss-animate": "^1.0.7",
+    "three": "^0.187.0",
     "ts-node": "^10.9.2",
     "yaml": "^2.7.0"
   },
