@@ -57,6 +57,13 @@ const interactive = (group, kind, payload, inspectOffset = null, { center = new 
 // Faces lying on the table (+y) must face the camera when inspected
 const FACE_UP_TO_CAMERA = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2)
 
+// Two faces: the one seen on the table (big letters) and the close-up one, made on
+// first inspection (detail: () => texture). The engine swaps them.
+const withFaces = (group, material, detail) => {
+  if (detail) group.userData.faces = { material, rest: material.map, detail, texture: null, showing: false }
+  return group
+}
+
 // ─── Shared materials ─────────────────────────────────────────────────────────
 
 export const makeMaterials = () => ({
@@ -77,14 +84,14 @@ export const makeMaterials = () => ({
 const cardGeometry = new BoxGeometry(CARD_W, CARD_T, CARD_D)
 
 // BoxGeometry faces: +x, -x, +y (face), -y (back), +z, -z
-export const makeCard = (faceTexture, backMaterial, edgeMaterial, kind = 'card', payload = null) => {
+export const makeCard = (faceTexture, backMaterial, edgeMaterial, kind = 'card', payload = null, detail = null) => {
   const face = new MeshStandardMaterial({ map: faceTexture, roughness: 0.82 })
   const mesh = new Mesh(cardGeometry, [edgeMaterial, edgeMaterial, face, backMaterial, edgeMaterial, edgeMaterial])
   mesh.position.y = CARD_T / 2
   const group = new Group()
   group.add(mesh)
   castAndReceive(group)
-  group.userData.dispose = () => face.dispose()
+  withFaces(group, face, detail)
   return payload ? interactive(group, kind, payload, FACE_UP_TO_CAMERA) : group
 }
 
@@ -233,40 +240,102 @@ export const makeSeal = (reliefTexture, labelTexture, materials, payload, seed =
   return interactive(group, 'seal', payload)
 }
 
-// ─── Stack tokens and books ───────────────────────────────────────────────────
+// ─── Stack tokens, prints, sheets and grimoires ───────────────────────────────────────────────────
 
-const tokenGeometry = new CylinderGeometry(0.3, 0.3, 0.07, 28)
+export const TOKEN_R = 0.36
+const tokenGeometry = new CylinderGeometry(TOKEN_R, TOKEN_R, 0.08, 32)
 
-export const makeToken = (faceTexture, materials, brass = false) => {
+export const makeToken = (faceTexture, materials, brass = false, payload = null, detail = null) => {
   const top = new MeshStandardMaterial({
     map: faceTexture,
     bumpMap: faceTexture,
-    bumpScale: 0.8,
-    roughness: brass ? 0.4 : 0.75,
-    metalness: brass ? 0.8 : 0,
+    bumpScale: 0.6,
+    roughness: brass ? 0.55 : 0.75,
+    metalness: brass ? 0.45 : 0,
   })
   const edge = brass ? materials.brass : materials.frameWood
   const mesh = new Mesh(tokenGeometry, [edge, top, edge])
-  mesh.position.y = 0.035
+  mesh.position.y = 0.04
   // cylinder caps map u to z and v to x: turn the face upright for the camera
   mesh.rotation.y = Math.PI / 2
   const group = new Group()
   group.add(mesh)
-  return castAndReceive(group)
+  castAndReceive(group)
+  withFaces(group, top, detail)
+  if (!payload) return group
+  return interactive(group, 'token', payload, FACE_UP_TO_CAMERA, { center: new Vector3(0, 0.08, 0), size: [TOKEN_R * 2, TOKEN_R * 2] })
 }
 
-const bookGeometry = new BoxGeometry(1.0, 0.2, 1.38)
-
-// Leather book lying cover up; pages show on three sides
-export const makeBook = (coverTexture, materials, payload, leather = '#2b1a10') => {
-  const cover = new MeshStandardMaterial({ map: coverTexture, roughness: 0.7 })
-  const skin = new MeshStandardMaterial({ color: leather, roughness: 0.75 })
-  const mesh = new Mesh(bookGeometry, [materials.pageEdge, skin, cover, skin, materials.pageEdge, materials.pageEdge])
-  mesh.position.y = 0.1
+// Photographic print (portfolio): thin card, cream edges
+export const makePrint = (faceTexture, materials, payload, detail, aspect = 1.2) => {
+  const W = 1.2
+  const D = W / aspect
+  const face = new MeshStandardMaterial({ map: faceTexture, roughness: 0.82 })
+  const mesh = new Mesh(new BoxGeometry(W, 0.01, D), [materials.cardEdge, materials.cardEdge, face, materials.cardEdge, materials.cardEdge, materials.cardEdge])
+  mesh.position.y = 0.005
   const group = new Group()
   group.add(mesh)
   castAndReceive(group)
-  return interactive(group, 'book', payload, FACE_UP_TO_CAMERA, { center: new Vector3(0, 0.1, 0), size: [1.0, 1.38] })
+  withFaces(group, face, detail)
+  return interactive(group, 'print', payload, FACE_UP_TO_CAMERA, { size: [W, D] })
+}
+
+// A sheet of the CV: curled parchment, read close up with a pan (userData.sheet)
+export const makeSheet = (faceTexture, payload, detail, aspect) => {
+  const W = 1.0
+  const D = W / aspect
+  const geometry = new PlaneGeometry(W, D, 12, 16)
+  const pos = geometry.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) / (W / 2)
+    const y = pos.getY(i) / (D / 2)
+    pos.setZ(i, 0.012 * (x * x) + 0.02 * Math.max(0, -y) ** 3)
+  }
+  geometry.rotateX(-Math.PI / 2)
+  geometry.computeVertexNormals()
+  const face = new MeshStandardMaterial({ map: faceTexture, roughness: 0.9, side: DoubleSide })
+  const mesh = new Mesh(geometry, face)
+  mesh.position.y = 0.006
+  const group = new Group()
+  group.add(mesh)
+  castAndReceive(group)
+  withFaces(group, face, detail)
+  group.userData.sheet = { width: W, depth: D }
+  return interactive(group, 'sheet', payload, FACE_UP_TO_CAMERA, { size: [W, D] })
+}
+
+// A grimoire that opens (the tools): back board, page block, and a front board
+// hinged on the spine (userData.cover, turned by the engine). Open, the spread is
+// two boards wide, centred on the spine: that is what gets framed when inspected.
+export const BOOK_W = 1.0
+export const BOOK_D = 1.38
+export const makeToolBook = (coverTexture, endpaperTexture, pageTexture, materials, payload, leather = '#2b1a10') => {
+  const T = 0.03
+  const block = 0.13
+  const skin = new MeshStandardMaterial({ color: leather, roughness: 0.75 })
+  const cover = new MeshStandardMaterial({ map: coverTexture, roughness: 0.7 })
+  const endpaper = new MeshStandardMaterial({ map: endpaperTexture, roughness: 0.85 })
+  const page = new MeshStandardMaterial({ map: pageTexture, roughness: 0.92 })
+  const group = new Group()
+  const back = new Mesh(new BoxGeometry(BOOK_W, T, BOOK_D), skin)
+  back.position.y = T / 2
+  const pages = new Mesh(new BoxGeometry(BOOK_W - 0.05, block, BOOK_D - 0.06), [materials.pageEdge, materials.pageEdge, page, materials.pageEdge, materials.pageEdge, materials.pageEdge])
+  pages.position.set(0.01, T + block / 2, 0)
+  const spine = new Mesh(new BoxGeometry(T, block + T * 2, BOOK_D), skin)
+  spine.position.set(-BOOK_W / 2 + T / 2, (block + T * 2) / 2, 0)
+  const hinge = new Group()
+  hinge.position.set(-BOOK_W / 2, T + block + T / 2, 0)
+  const front = new Mesh(new BoxGeometry(BOOK_W, T, BOOK_D), [skin, skin, cover, endpaper, skin, skin])
+  front.position.x = BOOK_W / 2
+  hinge.add(front)
+  group.add(back, pages, spine, hinge)
+  castAndReceive(group)
+  group.userData.cover = hinge
+  group.userData.pageTop = T + block
+  return interactive(group, 'tool', payload, FACE_UP_TO_CAMERA, {
+    center: new Vector3(-BOOK_W / 2, T + block, 0),
+    size: [BOOK_W * 2, BOOK_D],
+  })
 }
 
 // ─── Fire ─────────────────────────────────────────────────────────────────────

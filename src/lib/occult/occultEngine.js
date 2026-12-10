@@ -4,19 +4,22 @@
 // that follows the pointer (a real light, with shadows). Everything on it is an
 // object: an old photograph in a frame, an engraved brass plate, a parchment note,
 // wax seals (the contact buttons), a deck of cards for the career linked by a red
-// thread, a black deck for the projects, carved tokens for the stack, leather books
-// to open the other pages. Scrolling slides the camera back along the table, one
-// stop per section; hovering lifts an object, clicking brings it to the camera.
+// thread, a deck for the projects, photographic prints for the portfolio, carved
+// tokens for the stack, the CV on sheets of parchment, and grimoires that open on the
+// tools. Scrolling slides the camera back along the table, one stop per section;
+// hovering lifts an object, clicking brings it to the camera (a grimoire opens, and
+// the page reports where its spread is so the tool can be shown on it).
 //
-// Look: the world is rendered at low resolution (≈ 420 px high) and upscaled with
-// hard pixels, a warm grade, ordered dithering, grain and a vignette. The object
-// being examined is drawn on top at full resolution, so it stays readable.
+// Look: the world is rendered at low resolution (≈ 300 px high) and upscaled with
+// hard pixels, a warm grade, ordered dithering, grain and a vignette. Objects on the
+// table show big lettering only; the one being examined swaps to its detailed face
+// and is drawn on top at full resolution, so it stays readable.
 //
 // Modes: 'home' (the whole page) and 'ambient' (behind the other pages: the table,
 // a few candles and props, the wisp; no interaction).
 //
-// Usage: const table = startOccultEngine(canvas, { mode, content, onStops, onInspect, onAction })
-//        … table.release() (put back the examined object), table.destroy()
+// Usage: const table = startOccultEngine(canvas, { mode, content, onStops, onInspect, onAction, onBookRect })
+//        … table.release() (put back the examined object), table.openTool(id), table.destroy()
 
 import {
   ACESFilmicToneMapping,
@@ -60,7 +63,7 @@ const PITCH = (55 * Math.PI) / 180
 const MIN_DISTANCE = 2.6
 
 // 🎯 Look
-const TARGET_HEIGHT = 420     // low-res render height (px), the "pixel" size follows
+const TARGET_HEIGHT = 300     // low-res render height (px), the "pixel" size follows
 const IDLE_AFTER = 3000       // ms without input before dropping to 30 fps
 
 // 🎯 Light (physical units: candela with inverse-square falloff)
@@ -70,7 +73,7 @@ const THEMES = {
 }
 const FLAME_COLOR = new Color(1.0, 0.5, 0.16)
 const WISP_COLOR = new Color(1.0, 0.68, 0.3)
-const CANDLE_LIGHTS = 3
+const CANDLE_LIGHTS = 4
 
 const COMPOSITE_VERTEX = `
 varying vec2 vUv;
@@ -105,7 +108,7 @@ void main() {
   c = mix(c, c * vec3(1.06, 0.96, 0.82), 0.6);
   c = smoothstep(0.02, 1.0, c);
   vec2 q = vUv - 0.5;
-  c *= 1.0 - dot(q, q) * 1.3;
+  c *= 1.0 - dot(q, q) * 0.9;
   c *= uDim;
   c += (hash(px + fract(uTime * 0.37) * 97.0) - 0.5) * 0.05;
   float levels = 24.0;
@@ -114,6 +117,9 @@ void main() {
 }`
 
 const X_AXIS = new Vector3(1, 0, 0)
+
+// Hover lift by kind of object (cards rise the most)
+const LIFT = { seal: 0.06, portrait: 0.04, token: 0.12, sheet: 0.1, print: 0.16, tool: 0.16 }
 
 // Smooth easing between camera stops (dwells on each one)
 const smoothstep = (a, b, x) => {
@@ -130,7 +136,7 @@ const loadImage = (src) =>
     image.src = src
   })
 
-export function startOccultEngine(canvas, { mode = 'home', content = null, reduceMotion = false, onFirstFrame, onStops, onInspect, onAction } = {}) {
+export function startOccultEngine(canvas, { mode = 'home', content = null, reduceMotion = false, onFirstFrame, onStops, onInspect, onAction, onBookRect } = {}) {
   const root = document.documentElement
   const home = mode === 'home' && content
   const coarse = window.matchMedia('(pointer: coarse)').matches
@@ -189,6 +195,13 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
     scene.add(light)
   }
   scene.add(dawn.target)
+
+  // Reading light: only on the object held up to the camera (layer 1, drawn sharp)
+  const readingLight = new DirectionalLight('#fff0d4', 0)
+  readingLight.layers.set(1)
+  readingLight.position.set(0.4, 0.6, 1)
+  readingLight.target.position.set(0, 0, -1)
+  camera.add(readingLight, readingLight.target)
 
   const wisp = O.makeFlame(WISP_COLOR, { size: 0.11, intensity: 1.1, haloSize: 0.75, haloIntensity: 0.5, seed: 9 })
   for (const mesh of wisp.userData.billboards) mesh.layers.enableAll()
@@ -276,12 +289,16 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
     ]
 
     // Career deck, linked by a red thread through brass pins
+    const detailSize = coarse ? { width: 448, height: 650 } : { width: 640, height: 928 }
     parts.experiences = content.experiences.map((item, i) => {
-      const card = O.makeCard(T.experienceFace(item, i, fonts, { ...cardSize, currentLabel: labels.current }), redBack, M.cardEdge, 'card', {
-        kind: 'experience',
-        title: item.place,
-        link: item.link || null,
-      })
+      const card = O.makeCard(
+        T.experienceRest(item, i, fonts, { currentLabel: labels.current }),
+        redBack,
+        M.cardEdge,
+        'card',
+        { kind: 'experience', title: item.place, link: item.link || null },
+        () => T.experienceDetail(item, i, fonts, { ...detailSize, currentLabel: labels.current }),
+      )
       const pin = O.makePin(M)
       pin.position.set(0, 0.04, -O.CARD_D / 2 + 0.1)
       card.add(pin)
@@ -290,45 +307,99 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
 
     // Projects deck
     parts.projects = content.projects.map((item, i) =>
-      O.makeCard(T.projectFace(item, i, fonts, { ...cardSize, newLabel: labels.isNew }), blackBack, M.darkEdge, 'card', {
-        kind: 'project',
-        title: item.title,
-        link: item.link || null,
+      O.makeCard(
+        T.projectRest(item, i, fonts, { newLabel: labels.isNew }),
+        blackBack,
+        M.darkEdge,
+        'card',
+        { kind: 'project', title: item.title, link: item.link || null },
+        () => T.projectDetail(item, i, fonts, { ...detailSize, newLabel: labels.isNew }),
+      ),
+    )
+
+    // Portfolio prints: an engraved plate until the picture arrives
+    const pictures = new Map()
+    const printWidth = coarse ? 1024 : 1536
+    parts.prints = (content.portfolio ?? []).map((item) =>
+      O.makePrint(
+        T.printFace(null, item, fonts),
+        M,
+        { kind: 'print', title: item.title, link: item.link || null },
+        () => T.printFace(pictures.get(item.id) ?? null, item, fonts, { width: printWidth, detail: true }),
+        T.PRINT_ASPECT,
+      ),
+    )
+    ;(content.portfolio ?? []).forEach((item, i) => {
+      if (!item.image) return
+      loadImage(`/_next/image?url=${encodeURIComponent(item.image)}&w=1080&q=75`)
+        .then((image) => {
+          if (destroyed) return
+          pictures.set(item.id, image)
+          const faces = parts.prints[i].userData.faces
+          faces.rest.dispose()
+          faces.rest = T.printFace(image, item, fonts)
+          faces.texture?.dispose()
+          faces.texture = faces.showing ? faces.detail() : null
+          faces.material.map = faces.showing ? faces.texture : faces.rest
+        })
+        .catch(() => {})
+    })
+
+    // Stack: one group of tokens per kind of tech, its name burnt above it
+    parts.stack = (content.stack ?? []).map((group) => ({
+      label: O.makeDecal(T.burntText(group.label, fonts, { width: 1536, height: 200 }), 3.6, 0.47, { glow: 1.3 }),
+      tokens: group.skills.map((skill) =>
+        O.makeToken(T.tokenFace(skill.name, fonts, { brass: skill.isCore }), M, skill.isCore, { kind: 'token', title: skill.name }, () =>
+          T.tokenDetail(skill.name, labels.usedAt, skill.usedAt, fonts, { brass: skill.isCore }),
+        ),
+      ),
+    }))
+
+    // CV: sheets of parchment (bigger type on small screens, where a sheet is read whole)
+    const compact = coarse || window.innerWidth < 700
+    const sheets = content.cv ? T.cvSheets(content.cv.data, content.cv.labels, fonts, { scale: compact ? 1.45 : 1 }) : []
+    parts.sheets = sheets.map(({ rest, detail, title }, i) =>
+      O.makeSheet(rest, { kind: 'sheet', title: `${title} · ${T.roman(i + 1)}`, cv: true }, () => detail, T.SHEET_ASPECT),
+    )
+
+    // Tools: grimoires
+    const blank = T.blankPage()
+    parts.tools = (content.tools ?? []).map((tool, i) =>
+      O.makeToolBook(T.bookCover(tool.label, i, fonts), T.endpaper(31 + i * 7), blank, M, {
+        kind: 'tool',
+        id: tool.id,
+        title: tool.label,
+        href: tool.href,
+        external: Boolean(tool.external),
+        action: tool.external ? 'open' : null,
       }),
     )
 
-    // Stack tokens
-    parts.front = content.stack.front.map((s) => O.makeToken(T.tokenFace(s.title, fonts, { brass: s.shine }), M, s.shine))
-    parts.back = content.stack.back.map((s) => O.makeToken(T.tokenFace(s.title, fonts, { brass: s.shine }), M, s.shine))
-
-    // Books (the other pages)
-    parts.books = content.books.map((book, i) =>
-      O.makeBook(T.bookCover(book.label, i, fonts), M, { action: book.external ? 'open' : 'navigate', href: book.href, title: book.label }),
-    )
-
     // Burnt section titles
-    const decal = (text, w, d) => O.makeDecal(T.burntText(text, fonts), w, d, { glow: 1.3 })
+    const decal = (text) => O.makeDecal(T.burntText(text, fonts), 4.4, 0.86, { glow: 1.3 })
     parts.titles = {
-      parcours: decal(labels.parcours, 4.4, 0.86),
-      projects: decal(labels.projects, 4.4, 0.86),
-      stack: decal(labels.stack, 4.4, 0.86),
-      explore: decal(labels.explore, 4.4, 0.86),
-      frontend: decal(labels.frontend, 2.4, 0.47),
-      backend: decal(labels.backend, 2.4, 0.47),
+      parcours: decal(labels.parcours),
+      projects: decal(labels.projects),
+      portfolio: decal(labels.portfolio),
+      stack: decal(labels.stack),
+      cv: decal(labels.cv),
+      tools: decal(labels.tools),
     }
 
-    for (const object of [parts.portrait, parts.plate, parts.note, ...parts.seals, ...parts.experiences, ...parts.projects, ...parts.front, ...parts.back, ...parts.books, ...Object.values(parts.titles)]) {
+    const tokens = parts.stack.flatMap((group) => group.tokens)
+    const objects = [parts.portrait, ...parts.seals, ...parts.experiences, ...parts.projects, ...parts.prints, ...tokens, ...parts.sheets, ...parts.tools]
+    for (const object of [...objects, parts.plate, parts.note, ...parts.stack.map((group) => group.label), ...Object.values(parts.titles)]) {
       scene.add(object)
     }
-    interactives.push(parts.portrait, ...parts.seals, ...parts.experiences, ...parts.projects, ...parts.books)
+    interactives.push(...objects)
     pickables = interactives.flatMap((object) => {
       const meshes = []
       object.traverse((child) => child.isMesh && meshes.push(child))
       return meshes
     })
 
-    // One candle per section
-    for (let i = 0; i < 5; i++) addCandle(10 + i, 0.4 + rng() * 0.35)
+    // Candles: one by the hero, two per section
+    for (let i = 0; i < 13; i++) addCandle(10 + i, 0.4 + rng() * 0.35)
 
     layout = { parts, thread: null }
     built = true
@@ -378,7 +449,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
         put(decor[i], Math.cos(a) * r * (wide ? 1.3 : 1), Math.sin(a) * r * 0.8, rng() * Math.PI * 2)
         decor[i].visible = i < (wide ? 12 : 7)
       }
-      stops.push({ cx: 0, cz: 0, w, d: 3 })
+      stops.push({ section: 'table', cx: 0, cz: 0, w, d: 3 })
       zStart = -3
       zEnd = 3
     } else {
@@ -394,7 +465,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
         put(parts.seals[1], 1.55, 1.0)
         placeCandle(-0.45, -1.4)
         scatter(-1.4, 1.5, 2.6)
-        stops.push({ cx: -0.1, cz: 0.05, w: 5.0, d: 3.4 })
+        stops.push({ section: 'hero', cx: -0.1, cz: 0.05, w: 5.0, d: 3.4 })
         z = 1.75
       } else {
         put(parts.portrait, 0, -1.35)
@@ -403,23 +474,33 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
         put(parts.seals[0], -0.6, 2.05)
         put(parts.seals[1], 0.6, 2.05)
         placeCandle(1.05, -1.9)
-        stops.push({ cx: 0, cz: -0.85, w: 2.5, d: 2.6 })
-        stops.push({ cx: 0, cz: 1.45, w: 2.5, d: 2.4 })
+        stops.push({ section: 'hero', cx: 0, cz: -0.85, w: 2.5, d: 2.6 })
+        stops.push({ section: 'hero', cx: 0, cz: 1.45, w: 2.5, d: 2.4 })
         z = 2.7
       }
 
-      // Grids of cards, books…: title burnt above, rows going towards the viewer
-      const grid = (title, items, { cols, cellW, cellD, rowsPerStop, tilt = 0.06 }) => {
-        if (!items.length) {
-          title.visible = false
-          return []
-        }
-        title.visible = true
-        const z0 = z + 0.9
+      // A section's burnt title, then candles on both sides of it
+      const sectionTitle = (title, z0, width) => {
         const titleW = wide ? 4.4 : 2.5
         put(title, 0, z0 + 0.4, 0, titleW / 4.4)
         title.rotation.set(-Math.PI / 2, 0, 0)
         title.position.y = 0.002
+        title.visible = true
+        const side = wide ? width / 2 + 0.55 : 1.05
+        placeCandle(-side, wide ? z0 + 0.4 : z0 - 0.1)
+        if (wide) placeCandle(side, z0 + 0.2)
+        return titleW
+      }
+
+      // Grids of cards, prints, books…: title burnt above, rows going towards the viewer
+      const grid = (section, title, items, { cols, cellW, cellD, rowsPerStop, tilt = 0.06 }) => {
+        if (!items.length) {
+          title.visible = false
+          return
+        }
+        const z0 = z + 0.9
+        const width = Math.max(Math.min(cols, items.length) * cellW, wide ? 4.4 : 2.5)
+        sectionTitle(title, z0, width)
         const rows = Math.ceil(items.length / cols)
         const rowZ = (r) => z0 + 1.0 + cellD / 2 + r * cellD
         items.forEach((item, i) => {
@@ -428,20 +509,17 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
           const inRow = Math.min(cols, items.length - r * cols)
           put(item, (c - (inRow - 1) / 2) * cellW + jitter(0.08), rowZ(r) + jitter(0.08), jitter(tilt))
         })
-        const width = Math.max(cols * cellW, titleW)
         for (let s = 0; s < rows; s += rowsPerStop) {
           const top = s === 0 ? z0 : rowZ(s) - cellD / 2
           const bottom = rowZ(Math.min(s + rowsPerStop, rows) - 1) + cellD / 2
-          stops.push({ cx: 0, cz: (top + bottom) / 2, w: width, d: bottom - top })
+          stops.push({ section, cx: 0, cz: (top + bottom) / 2, w: width, d: bottom - top })
         }
-        placeCandle(wide ? (candleIndex % 2 ? 1 : -1) * (width / 2 + 0.5) : (candleIndex % 2 ? 1 : -1) * 1.05, wide ? z0 + 0.4 : z0 - 0.1)
         scatter(z0, rowZ(rows - 1), width / 2)
         z = rowZ(rows - 1) + cellD / 2
-        return items
       }
 
       const deck = { cols: wide ? 4 : 2, cellW: 1.28, cellD: 1.8, rowsPerStop: 2 }
-      grid(parts.titles.parcours, parts.experiences, deck)
+      grid('parcours', parts.titles.parcours, parts.experiences, deck)
 
       // The red thread, through the pins in career order
       if (layout.thread) {
@@ -455,47 +533,51 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
       layout.thread = O.makeThread(pins, M)
       scene.add(layout.thread)
 
-      grid(parts.titles.projects, parts.projects, deck)
+      grid('projects', parts.titles.projects, parts.projects, deck)
+      grid('portfolio', parts.titles.portfolio, parts.prints, { cols: wide ? 4 : 2, cellW: wide ? 1.42 : 1.32, cellD: 1.24, rowsPerStop: wide ? 2 : 2, tilt: 0.1 })
 
-      // Stack: two labelled groups of tokens
-      {
+      // Stack: groups of tokens, each under its burnt name; a stop holds as many
+      // consecutive groups as fit
+      if (parts.stack.length) {
         const cols = wide ? 6 : 3
-        const cell = 0.78
+        const cell = 0.86
         const z0 = z + 0.9
-        const titleW = wide ? 4.4 : 2.5
-        put(parts.titles.stack, 0, z0 + 0.4, 0, titleW / 4.4)
-        parts.titles.stack.rotation.set(-Math.PI / 2, 0, 0)
-        parts.titles.stack.position.y = 0.002
+        const width = Math.max(cols * cell, wide ? 4.4 : 2.5)
+        sectionTitle(parts.titles.stack, z0, width)
         let zz = z0 + 1.0
-        const groupStops = []
-        for (const [labelDecal, tokens] of [[parts.titles.frontend, parts.front], [parts.titles.backend, parts.back]]) {
+        const blocks = []
+        for (const { label: labelDecal, tokens } of parts.stack) {
           const top = zz
-          put(labelDecal, 0, zz + 0.2)
+          put(labelDecal, 0, zz + 0.2, 0, wide ? 1 : 0.7)
           labelDecal.rotation.set(-Math.PI / 2, 0, 0)
           labelDecal.position.y = 0.002
-          labelDecal.scale.setScalar(wide ? 1 : 0.8)
-          zz += 0.55
+          zz += 0.6
           tokens.forEach((token, i) => {
             const r = Math.floor(i / cols)
             const c = i % cols
             const inRow = Math.min(cols, tokens.length - r * cols)
-            put(token, (c - (inRow - 1) / 2) * cell + jitter(0.06), zz + cell / 2 + r * cell + jitter(0.06), jitter(0.5))
+            put(token, (c - (inRow - 1) / 2) * cell + jitter(0.05), zz + cell / 2 + r * cell + jitter(0.05), jitter(0.4))
           })
-          zz += Math.ceil(tokens.length / cols) * cell + 0.3
-          groupStops.push([top, zz])
+          zz += Math.ceil(tokens.length / cols) * cell + 0.25
+          blocks.push([top, zz])
         }
-        const width = Math.max(cols * cell, titleW)
-        if (wide) stops.push({ cx: 0, cz: (z0 + zz) / 2, w: width, d: zz - z0 })
-        else {
-          stops.push({ cx: 0, cz: (z0 + groupStops[0][1]) / 2, w: width, d: groupStops[0][1] - z0 })
-          stops.push({ cx: 0, cz: (groupStops[1][0] + groupStops[1][1]) / 2, w: width, d: groupStops[1][1] - groupStops[1][0] })
+        const maxDepth = wide ? 3.9 : 3.3
+        let from = z0
+        let to = null
+        for (const [top, bottom] of blocks) {
+          if (to !== null && bottom - from > maxDepth) {
+            stops.push({ section: 'stack', cx: 0, cz: (from + to) / 2, w: width, d: to - from })
+            from = top
+          }
+          to = bottom
         }
-        placeCandle(wide ? width / 2 + 0.5 : -1.05, wide ? z0 + 0.4 : z0 - 0.1)
+        stops.push({ section: 'stack', cx: 0, cz: (from + to) / 2, w: width, d: to - from })
         scatter(z0, zz, width / 2)
         z = zz
-      }
+      } else parts.titles.stack.visible = false
 
-      grid(parts.titles.explore, parts.books, { cols: wide ? 4 : 2, cellW: 1.4, cellD: 1.75, rowsPerStop: 2, tilt: 0.2 })
+      grid('cv', parts.titles.cv, parts.sheets, { cols: wide ? 5 : 2, cellW: 1.16, cellD: 1.62, rowsPerStop: 2, tilt: 0.08 })
+      grid('tools', parts.titles.tools, parts.tools, { cols: wide ? 3 : 2, cellW: 1.5, cellD: 1.75, rowsPerStop: 2, tilt: 0.16 })
       zStart = -3
       zEnd = z
     }
@@ -506,7 +588,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
     table.scale.z = end - start
     table.position.set(0, -0.3, (start + end) / 2)
     wood.repeat.set(3, (end - start) / 4.5)
-    onStops?.(stops.length)
+    onStops?.(stops.map((stop) => stop.section))
   }
 
   // ─── Camera path ───────────────────────────────────────────────────────────
@@ -592,6 +674,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
   const wispTarget = new Vector3(0, 0.95, 0)
   let hovered = null
   let inspected = null
+  let pendingTool = null
 
   const setPointer = (event) => {
     const rect = canvas.getBoundingClientRect()
@@ -611,12 +694,31 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
   }
 
   const inspect = (object) => {
+    if (inspected) inspected.userData.pan = null
     inspected = object
+    if (object) object.userData.pan = { z: -Infinity, now: null }
+    // a sheet is panned by dragging: the browser must not take the gesture
+    canvas.style.touchAction = object ? 'none' : ''
     onInspect?.(object ? object.userData.payload : null)
   }
 
+  const openTool = (id) => {
+    const book = interactives.find((object) => object.userData.kind === 'tool' && object.userData.payload.id === id)
+    if (book && !book.userData.payload.external) inspect(book)
+  }
+
+  // Reading a sheet: wheel, drag or arrows move it under the camera
+  const panBy = (dz) => {
+    const pan = inspected?.userData.pan
+    if (!pan || !inspected.userData.sheet) return
+    pan.z += dz
+    lastInput = performance.now()
+  }
+  const drag = { x: 0, y: 0, down: false, moved: 0 }
+
   const onClick = (event) => {
     setPointer(event)
+    if (drag.moved > 6) return // the end of a drag, not a click
     if (inspected) {
       inspect(null)
       return
@@ -624,14 +726,35 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
     const object = pick()
     if (!object) return
     const { kind, payload } = object.userData
-    if (kind === 'card' || kind === 'portrait') inspect(object)
-    else {
+    if (kind === 'seal' || payload.external) {
       object.userData.press = 1
       onAction?.(payload)
-    }
+    } else inspect(object)
   }
 
-  const onPointerMove = (event) => setPointer(event)
+  const onPointerDown = (event) => {
+    drag.down = true
+    drag.moved = 0
+    drag.x = event.clientX
+    drag.y = event.clientY
+  }
+  const onPointerUp = () => {
+    drag.down = false
+  }
+  const onPointerMove = (event) => {
+    setPointer(event)
+    if (!drag.down) return
+    const dy = event.clientY - drag.y
+    drag.moved += Math.abs(event.clientX - drag.x) + Math.abs(dy)
+    drag.x = event.clientX
+    drag.y = event.clientY
+    if (inspected?.userData.unitsPerPx) panBy(-dy * inspected.userData.unitsPerPx)
+  }
+  const onWheel = (event) => {
+    if (!inspected?.userData.sheet) return
+    const lines = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1
+    panBy(event.deltaY * lines * 0.0012)
+  }
   const onPointerLeave = () => {
     pointer.active = false
     hovered = null
@@ -688,7 +811,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
       examining = Math.max(examining, data.inspect)
 
       const { position, quaternion } = data.base
-      const lift = data.kind === 'seal' ? 0.06 : data.kind === 'portrait' ? 0.04 : 0.24
+      const lift = LIFT[data.kind] ?? 0.24
       hoverPos.copy(position)
       hoverPos.y += data.hover * lift - data.press * 0.04
       tiltQuat.setFromAxisAngle(X_AXIS, data.hover * (data.kind === 'portrait' ? 0.08 : 0.28))
@@ -696,12 +819,27 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
 
       if (data.inspect > 0) {
         // In front of the camera, sized to fill most of the view
-        const [w, h] = data.inspectSize
+        let [w, h] = data.inspectSize
+        if (data.sheet) {
+          // read at a comfortable size: on wide screens, a window down the sheet
+          const { width: W, depth: D } = data.sheet
+          w = W
+          h = Math.min(D, wideLayout ? W * 0.95 : (W * 0.78) / (0.86 * camera.aspect))
+        }
         const distance = Math.max(h / (0.78 * 2 * TAN), w / (0.86 * 2 * TAN * camera.aspect))
+        data.unitsPerPx = (2 * TAN * distance) / (canvas.clientHeight || window.innerHeight)
         camera.getWorldDirection(forward)
         inspectQuat.copy(camera.quaternion)
         if (data.inspectOffset) inspectQuat.multiply(data.inspectOffset)
-        centerOffset.copy(data.inspectCenter).multiply(object.scale).applyQuaternion(inspectQuat)
+        centerOffset.copy(data.inspectCenter)
+        if (data.sheet && data.pan) {
+          // the sheet's top (local -z) comes first
+          const range = Math.max(0, (data.sheet.depth - h) / 2)
+          data.pan.z = Math.min(Math.max(data.pan.z, -range), range)
+          data.pan.now = data.pan.now === null ? data.pan.z : data.pan.now + (data.pan.z - data.pan.now) * k(14)
+          centerOffset.z += data.pan.now
+        }
+        centerOffset.multiply(object.scale).applyQuaternion(inspectQuat)
         inspectPos.copy(camera.position).addScaledVector(forward, distance).sub(centerOffset)
         const e = data.inspect * data.inspect * (3 - 2 * data.inspect)
         object.position.lerpVectors(hoverPos, inspectPos, e)
@@ -712,8 +850,21 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
         object.quaternion.copy(hoverQuat)
       }
       setLayer(object, data.inspect > 0.002 ? 1 : 0)
+
+      // Close up, the detailed face
+      const faces = data.faces
+      if (faces && faces.showing !== data.inspect > 0.02) {
+        faces.showing = data.inspect > 0.02
+        if (faces.showing && !faces.texture) faces.texture = faces.detail()
+        const map = faces.showing ? faces.texture : faces.rest
+        faces.material.map = map
+        if (faces.material.bumpMap) faces.material.bumpMap = map
+      }
+      // A grimoire opens once it is in front of the camera
+      if (data.cover) data.cover.rotation.z = Math.PI * smoothstep(0.5, 1, data.inspect)
     }
     composite.uniforms.uDim.value = 1 - examining * 0.6
+    readingLight.intensity = examining * (theme === THEMES.night ? 1.6 : 1.1)
     return examining
   }
 
@@ -791,6 +942,33 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
       for (const material of flame.userData.materials) material.uniforms.uTime && (material.uniforms.uTime.value = time)
     }
     composite.uniforms.uTime.value = time
+    reportBook()
+  }
+
+  // The open grimoire's spread, in CSS pixels (the page lays the tool over it)
+  const corner = new Vector3()
+  let bookRect = null
+  const reportBook = () => {
+    let rect = null
+    const book = inspected?.userData.kind === 'tool' ? inspected : null
+    if (book && book.userData.inspect > 0.985) {
+      book.updateMatrixWorld()
+      const bounds = canvas.getBoundingClientRect()
+      const y = book.userData.pageTop + 0.035
+      const xs = []
+      const ys = []
+      for (const [x, z] of [[-1.5 * O.BOOK_W, -O.BOOK_D / 2], [0.5 * O.BOOK_W, O.BOOK_D / 2]]) {
+        corner.set(x, y, z)
+        book.localToWorld(corner).project(camera)
+        xs.push(bounds.left + ((corner.x + 1) / 2) * bounds.width)
+        ys.push(bounds.top + ((1 - corner.y) / 2) * bounds.height)
+      }
+      rect = { left: Math.min(...xs), top: Math.min(...ys), width: Math.abs(xs[1] - xs[0]), height: Math.abs(ys[1] - ys[0]) }
+    }
+    const same = rect && bookRect && ['left', 'top', 'width', 'height'].every((key) => Math.abs(rect[key] - bookRect[key]) < 0.5)
+    if (same || (!rect && !bookRect)) return
+    bookRect = rect
+    onBookRect?.(rect)
   }
 
   const render = () => {
@@ -857,7 +1035,10 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
   themeObserver.observe(root, { attributes: true, attributeFilter: ['class'] })
   applyTheme()
   const onKey = (event) => {
-    if (event.key === 'Escape' && inspected) inspect(null)
+    if (!inspected) return
+    if (event.key === 'Escape') inspect(null)
+    else if (event.key === 'ArrowDown' || event.key === 'PageDown') panBy(event.key === 'PageDown' ? 0.6 : 0.15)
+    else if (event.key === 'ArrowUp' || event.key === 'PageUp') panBy(event.key === 'PageUp' ? -0.6 : -0.15)
   }
   const onResize = () => resize()
   window.addEventListener('resize', onResize)
@@ -869,6 +1050,9 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
   pointerTarget.addEventListener('pointermove', onPointerMove, { passive: true })
   if (home) {
     canvas.addEventListener('pointerleave', onPointerLeave)
+    canvas.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('pointerup', onPointerUp)
+    canvas.addEventListener('wheel', onWheel, { passive: true })
     canvas.addEventListener('click', onClick)
   }
 
@@ -877,6 +1061,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
       if (destroyed || !built) return
       resize()
       arrange(camera.aspect >= 1.05)
+      if (pendingTool) openTool(pendingTool)
       frame = requestAnimationFrame(loop)
     })
     .catch((error) => console.error('🔴 Candlelit table:', error))
@@ -884,6 +1069,10 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
   return {
     release() {
       if (inspected) inspect(null)
+    },
+    openTool(id) {
+      if (built) openTool(id)
+      else pendingTool = id
     },
     destroy() {
       destroyed = true
@@ -894,19 +1083,28 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
       window.removeEventListener('keydown', onKey)
       pointerTarget.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerleave', onPointerLeave)
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerup', onPointerUp)
+      canvas.removeEventListener('wheel', onWheel)
       canvas.removeEventListener('click', onClick)
       canvas.style.cursor = ''
+      canvas.style.touchAction = ''
       const disposed = new Set()
       const dispose = (item) => {
         if (!item || disposed.has(item)) return
         disposed.add(item)
         item.dispose()
       }
+      for (const object of interactives) {
+        // the face not shown is not on any material
+        dispose(object.userData.faces?.rest)
+        dispose(object.userData.faces?.texture)
+      }
       scene.traverse((object) => {
         if (!object.isMesh) return
         dispose(object.geometry)
         for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-          for (const key of ['map', 'bumpMap']) dispose(material[key])
+          for (const key of ['map', 'bumpMap', 'emissiveMap']) dispose(material[key])
           dispose(material)
         }
       })

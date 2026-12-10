@@ -1091,8 +1091,27 @@
   transform: translateX(-50%);
   z-index: 25;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 0.75rem;
+  width: max-content;
+  max-width: calc(100vw - 1.5rem);
   animation: occult-rise 0.35s ease-out both;
+}
+
+@media (max-width: 639px) {
+  .occult-inspect-bar {
+    gap: 0.5rem;
+  }
+
+  .occult-inspect-bar .occult-bar-button {
+    padding: 0.45rem 0.8rem;
+    font-size: 0.9rem;
+  }
+
+  .occult-inspect-bar kbd {
+    display: none;
+  }
 }
 
 /* The theme togglers step aside while an object is held up (on phones they sit right
@@ -1149,8 +1168,90 @@
   opacity: 0.8;
 }
 
+.occult-bar-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* "scroll to read" beside the buttons, on screens wide enough for it */
+.occult-bar-note {
+  align-self: center;
+  font-family: var(--font-occult), Georgia, serif;
+  font-style: italic;
+  color: #f2dcae;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .occult-bar-note {
+    display: none;
+  }
+}
+
+/* A tool, laid over the open grimoire's spread (the engine reports where it is) */
+.occult-tool {
+  position: fixed;
+  z-index: 22;
+  border: 1px solid #b8862e;
+  border-radius: 0.35rem;
+  background: radial-gradient(ellipse at 50% 30%, #3a2414 0%, #1d120a 70%, #120a06 100%);
+  box-shadow: inset 0 0 40px rgb(0 0 0 / 0.65), 0 18px 50px -20px rgb(0 0 0 / 0.9);
+  overflow: hidden;
+  animation: occult-fade 0.4s ease-out both;
+}
+
+/* Phones: the spread is too small, the tool takes the screen (above the bar) */
+.occult-tool-compact {
+  inset: 0.75rem 0.75rem calc(4.75rem + env(safe-area-inset-bottom)) 0.75rem;
+}
+
+.occult-tool iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  transition: opacity 0.4s ease;
+}
+
+.occult-tool-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-family: var(--font-occult), Georgia, serif;
+  font-style: italic;
+  color: #f2dcae;
+  animation: occult-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes occult-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ── A page shown inside the grimoire (iframe): no site chrome ── */
+:root[data-embed] :is(.site-nav, .site-nav-mobile, .site-shell > .glassPanel.fixed) {
+  display: none !important;
+}
+
+:root[data-embed] .site-shell > main {
+  width: 100%;
+  max-width: none;
+  margin-left: 0;
+  left: 0;
+  transform: none;
+  padding: 1rem 1.25rem 2rem;
+}
+
+:root[data-embed][data-palette="occult"] body {
+  background: transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .occult-hint, .occult-inspect-bar {
+  .occult-hint, .occult-inspect-bar, .occult-tool {
     animation: none;
   }
 }

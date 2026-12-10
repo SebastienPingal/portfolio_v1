@@ -54,7 +54,7 @@ export default async function Home() {
       </Suspense>
 
       {/* 🕯️ Candlelit table theme: the same content as 3D objects on a table */}
-      <OccultHome projects={projects} stacks={stacks} />
+      <OccultHome projects={projects} />
     </div>
   )
 }

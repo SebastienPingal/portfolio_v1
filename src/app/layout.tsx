@@ -15,11 +15,13 @@ import { PaletteProvider } from "@/components/PaletteProvider"
 import { AquaEffectsProvider } from "@/components/AquaEffectsProvider"
 import { DEFAULT_PALETTE, paletteInitScript } from "@/lib/palette"
 import { aquaEffectsInitScript, DEFAULT_AQUA_FX_ATTR } from "@/lib/aquaEffects"
+import { embedInitScript } from "@/lib/embed"
 
 // Components
 import Navbar from "@/components/NavBar"
 import MobileNavMenu from "@/components/MobileNavMenu"
 import AdaptiveBackground from "@/components/AdaptiveBackground.jsx"
+import OccultRedirect from "@/components/OccultRedirect"
 import { Toaster } from "@/components/ui/toaster"
 
 
@@ -76,7 +78,7 @@ export default async function RootLayout({
   return (
     <html lang={locale} data-palette={DEFAULT_PALETTE} data-aqua-fx={DEFAULT_AQUA_FX_ATTR} suppressHydrationWarning>
       <body className={`${cereal.className} ${aquaRounded.variable} ${synthwaveDisplay.variable} ${occultSerif.variable} ${occultCaps.variable}`}>
-        <script dangerouslySetInnerHTML={{ __html: `${paletteInitScript};${aquaEffectsInitScript}` }} />
+        <script dangerouslySetInnerHTML={{ __html: `${paletteInitScript};${aquaEffectsInitScript};${embedInitScript}` }} />
         <Script defer src="https://cloud.umami.is/script.js" data-website-id="93d15f75-6182-4d42-9109-5b7d91dddd52"></Script>
 
         <NextIntlClientProvider messages={messages} locale={locale}>
@@ -126,6 +128,7 @@ export default async function RootLayout({
                 </div>
               )}
               <AdaptiveBackground className="inset-0 -z-10" defaultType="dithered" />
+              <OccultRedirect />
             </SessionProvider>
             </AquaEffectsProvider>
             </PaletteProvider>

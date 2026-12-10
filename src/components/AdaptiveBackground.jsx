@@ -9,6 +9,7 @@ import SynthwaveBackground from './SynthwaveBackground.jsx'
 import OccultBackground from './OccultBackground.jsx'
 import { usePalette } from './PaletteProvider'
 import { useAquaEffects } from './AquaEffectsProvider'
+import { isEmbedded } from '@/lib/embed'
 
 const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
   const [backgroundType, setBackgroundType] = useState(defaultType)
@@ -33,7 +34,8 @@ const AdaptiveBackground = ({ className = '', defaultType = 'perlin' }) => {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  if (!mounted) return null
+  // Inside the occult table's grimoire: the page sits on the book, no background of its own
+  if (!mounted || isEmbedded()) return null
 
   // 💿 Y2K chrome palette: liquid metal shader background
   if (palette === 'chrome') return <ChromeBackground className={className} />

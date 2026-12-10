@@ -336,9 +336,17 @@
   },
   "OccultTable": {
     "hint": "Faites défiler pour parcourir la table · cliquez sur un objet",
-    "explore": "Explorer",
     "openLink": "Ouvrir le lien",
     "openProject": "Voir le projet",
-    "close": "Reposer"
+    "close": "Reposer",
+    "tools": "Grimoires",
+    "atelier": "Atelier CV",
+    "cvCoreSkills": "Compétences clés",
+    "cvLanguages": "Langues",
+    "cvActivities": "Centres d'intérêt",
+    "opening": "Le grimoire s'ouvre…",
+    "read": "Molette ou glisser pour lire",
+    "downloadPdf": "Télécharger le PDF",
+    "openTab": "Ouvrir dans un onglet"
   }
 }

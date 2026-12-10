@@ -336,9 +336,17 @@
   },
   "OccultTable": {
     "hint": "Scroll to move along the table · click an object",
-    "explore": "Explore",
     "openLink": "Open link",
     "openProject": "View project",
-    "close": "Put back"
+    "close": "Put back",
+    "tools": "Grimoires",
+    "atelier": "CV workshop",
+    "cvCoreSkills": "Core skills",
+    "cvLanguages": "Languages",
+    "cvActivities": "Interests",
+    "opening": "The grimoire opens…",
+    "read": "Scroll or drag to read",
+    "downloadPdf": "Download PDF",
+    "openTab": "Open in a tab"
   }
 }

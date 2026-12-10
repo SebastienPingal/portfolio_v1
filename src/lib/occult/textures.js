@@ -100,6 +100,40 @@ const drawLines = (ctx, lines, x, y, lineHeight) => {
   return y + lines.length * lineHeight
 }
 
+// fitFont, also trying to break compound words ("Aestima-Immo") after their hyphen
+// or slash: keeps whichever gives the bigger lettering
+const fitBest = (ctx, text, font, maxSize, minSize, maxWidth, maxLines) => {
+  const plain = fitFont(ctx, text, font, maxSize, minSize, maxWidth, maxLines)
+  const broken = String(text ?? '').replace(/(\S)([-/])(?=\S)/g, '$1$2 ')
+  if (broken === text) return plain
+  const split = fitFont(ctx, broken, font, maxSize, minSize, maxWidth, maxLines)
+  return split.size > plain.size ? split : plain
+}
+
+// Heavier lettering for the faces seen from afar (the world is rendered at low
+// resolution: thin serif strokes would break up). Same colour stroke round the fill.
+const drawBold = (ctx, lines, x, y, lineHeight, weight) => {
+  ctx.save()
+  ctx.lineWidth = weight
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = ctx.fillStyle
+  lines.forEach((line, i) => {
+    ctx.strokeText(line, x, y + i * lineHeight)
+    ctx.fillText(line, x, y + i * lineHeight)
+  })
+  ctx.restore()
+  return y + lines.length * lineHeight
+}
+
+// "Janvier 2024 - Septembre 2025 (1,5 an)" -> "2024 – 2025"; current positions end on the label
+export const yearsOf = (period, current, currentLabel) => {
+  const years = String(period ?? '').match(/\b(19|20)\d{2}\b/g) ?? []
+  if (!years.length) return String(period ?? '')
+  const first = years[0]
+  const last = current ? currentLabel : years[years.length - 1]
+  return first === last ? first : `${first} – ${last}`
+}
+
 // Speckles, blotches and darkened edges: aged paper (or card stock)
 const age = (ctx, w, h, rng, { blotches = 14, edge = 0.45, ink = '60, 38, 18' } = {}) => {
   for (let i = 0; i < blotches; i++) {
@@ -333,8 +367,43 @@ const chipCorners = (ctx, w, h, rng, color = 'rgba(40, 24, 10, 0.9)') => {
   }
 }
 
-// Experience card: parchment face, sigil, place, role, period, summary, numeral
-export const experienceFace = (item, index, fonts, { width = 640, height = 928, currentLabel = '' } = {}) => {
+// Experience card on the table: only what reads from afar, in big letters
+export const experienceRest = (item, index, fonts, { width = 512, height = 742, currentLabel = '' } = {}) => {
+  const [canvas, ctx] = canvas2d(width, height)
+  const seed = hashString(item.place + item.title)
+  const rng = seeded(seed)
+  parchmentBase(ctx, width, height, rng, '#ead9b4')
+  const ink = '#1f1309'
+  const red = '#7a1712'
+  frame(ctx, width, height, ink, 18)
+  ctx.lineWidth = 5
+  ctx.strokeRect(18, 18, width - 36, height - 36)
+  const s = width / 512
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+
+  drawSigil(ctx, width / 2, 150 * s, 58 * s, seed, red, 4 * s)
+
+  const maxW = width - 70 * s
+  ctx.fillStyle = ink
+  const place = fitBest(ctx, item.place, (z) => `${z * s}px ${fonts.caps}`, 92, 44, maxW, 2)
+  ctx.font = `${place.size * s}px ${fonts.caps}`
+  let y = drawBold(ctx, place.lines, width / 2, 300 * s, place.size * s * 0.98, 2.2 * s)
+
+  ctx.fillStyle = '#3a2412'
+  const role = fitFont(ctx, item.title, (z) => `italic ${z * s}px ${fonts.serif}`, 46, 30, maxW, 2)
+  ctx.font = `italic ${role.size * s}px ${fonts.serif}`
+  y = drawBold(ctx, role.lines, width / 2, y + 18 * s, role.size * s * 1.05, 1.2 * s)
+
+  ctx.fillStyle = red
+  ctx.font = `${50 * s}px ${fonts.caps}`
+  drawBold(ctx, [yearsOf(item.period, item.current, currentLabel)], width / 2, height - 78 * s, 0, 1.6 * s)
+  chipCorners(ctx, width, height, rng)
+  return toTexture(canvas, { anisotropy: 8 })
+}
+
+// Experience card, close up: parchment face, sigil, place, role, period, summary, numeral
+export const experienceDetail = (item, index, fonts, { width = 640, height = 928, currentLabel = '' } = {}) => {
   const [canvas, ctx] = canvas2d(width, height)
   const seed = hashString(item.place + item.title)
   const rng = seeded(seed)
@@ -391,49 +460,85 @@ export const experienceFace = (item, index, fonts, { width = 640, height = 928, 
   return toTexture(canvas)
 }
 
-// Project card: black face, bone lettering and a brass-coloured sigil
-export const projectFace = (item, index, fonts, { width = 640, height = 928, newLabel = '' } = {}) => {
+const projectBase = (ctx, width, height, rng) => {
+  // black border band, ivory centre, gilt hairlines
+  ctx.fillStyle = '#15100c'
+  ctx.fillRect(0, 0, width, height)
+  const b = width * 0.07
+  ctx.fillStyle = '#ece0c4'
+  ctx.fillRect(b, b, width - b * 2, height - b * 2)
+  age(ctx, width, height, rng, { edge: 0.35, blotches: 6 })
+  ctx.strokeStyle = '#b88a3e'
+  ctx.lineWidth = Math.max(2, width * 0.006)
+  ctx.strokeRect(b * 0.5, b * 0.5, width - b, height - b)
+  ctx.strokeRect(b + 8, b + 8, width - b * 2 - 16, height - b * 2 - 16)
+  return b
+}
+
+const stamp = (ctx, text, x, y, size, fonts) => {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(0.3)
+  ctx.strokeStyle = '#a3221a'
+  ctx.fillStyle = '#a3221a'
+  ctx.lineWidth = size * 0.12
+  ctx.font = `${size}px ${fonts.caps}`
+  const w = ctx.measureText(text).width + size
+  ctx.strokeRect(-w / 2, -size * 0.85, w, size * 1.3)
+  ctx.textAlign = 'center'
+  drawBold(ctx, [text], 0, size * 0.12, 0, size * 0.04)
+  ctx.restore()
+}
+
+// Project card on the table: the name, big
+export const projectRest = (item, index, fonts, { width = 512, height = 742, newLabel = '' } = {}) => {
   const [canvas, ctx] = canvas2d(width, height)
   const seed = hashString(item.title)
   const rng = seeded(seed)
-  ctx.fillStyle = '#16110d'
-  ctx.fillRect(0, 0, width, height)
-  age(ctx, width, height, rng, { ink: '0, 0, 0', edge: 0.6, blotches: 8 })
-  const bone = '#e4d6b8'
-  const gold = '#b88a3e'
-  frame(ctx, width, height, gold)
-  const s = width / 640
-
+  const b = projectBase(ctx, width, height, rng)
+  const s = width / 512
   ctx.textAlign = 'center'
-  ctx.fillStyle = gold
-  ctx.font = `${30 * s}px ${fonts.caps}`
-  ctx.fillText(roman(index + 1), width / 2, 84 * s)
-  drawSigil(ctx, width / 2, 250 * s, 110 * s, seed, gold, 3.2 * s)
-
-  const maxW = width - 110 * s
-  ctx.fillStyle = bone
-  const title = fitFont(ctx, item.title, (z) => `${z * s}px ${fonts.caps}`, 66, 34, maxW, 2)
+  drawSigil(ctx, width / 2, 190 * s, 84 * s, seed, '#15100c', 5 * s)
+  ctx.fillStyle = '#15100c'
+  const title = fitBest(ctx, item.title, (z) => `${z * s}px ${fonts.caps}`, 96, 44, width - b * 2 - 40 * s, 3)
   ctx.font = `${title.size * s}px ${fonts.caps}`
-  let y = drawLines(ctx, title.lines, width / 2, 450 * s, title.size * s * 1.02)
-
-  ctx.font = `italic ${26 * s}px ${fonts.serif}`
-  const room = Math.max(1, Math.floor((height - 80 * s - (y + 30 * s)) / (32 * s)))
-  drawLines(ctx, wrap(ctx, item.description, maxW - 10 * s, room), width / 2, y + 30 * s, 32 * s)
-
-  if (item.isNew) {
-    ctx.save()
-    ctx.translate(width - 120 * s, 120 * s)
-    ctx.rotate(0.35)
-    ctx.strokeStyle = '#b0261c'
-    ctx.fillStyle = '#b0261c'
-    ctx.lineWidth = 4 * s
-    ctx.strokeRect(-92 * s, -30 * s, 184 * s, 60 * s)
-    ctx.font = `${30 * s}px ${fonts.caps}`
-    ctx.fillText(newLabel, 0, 10 * s)
-    ctx.restore()
-  }
+  const lh = title.size * s * 0.98
+  drawBold(ctx, title.lines, width / 2, 440 * s - ((title.lines.length - 1) * lh) / 2 + title.size * s * 0.3, lh, 2.4 * s)
+  ctx.fillStyle = '#8a6a30'
+  ctx.font = `${40 * s}px ${fonts.caps}`
+  drawBold(ctx, [roman(index + 1)], width / 2, height - b - 34 * s, 0, 1.2 * s)
+  if (item.isNew) stamp(ctx, newLabel, width - 150 * s, 110 * s, 40 * s, fonts)
   chipCorners(ctx, width, height, rng, 'rgba(60, 40, 20, 0.9)')
-  return toTexture(canvas)
+  return toTexture(canvas, { anisotropy: 8 })
+}
+
+// Project card, close up: name, description
+export const projectDetail = (item, index, fonts, { width = 640, height = 928, newLabel = '' } = {}) => {
+  const [canvas, ctx] = canvas2d(width, height)
+  const seed = hashString(item.title)
+  const rng = seeded(seed)
+  const b = projectBase(ctx, width, height, rng)
+  const s = width / 640
+  ctx.textAlign = 'center'
+  drawSigil(ctx, width / 2, 200 * s, 92 * s, seed, '#15100c', 3.2 * s)
+  ctx.fillStyle = '#15100c'
+  const maxW = width - b * 2 - 60 * s
+  const title = fitFont(ctx, item.title, (z) => `${z * s}px ${fonts.caps}`, 70, 34, maxW, 2)
+  ctx.font = `${title.size * s}px ${fonts.caps}`
+  let y = drawLines(ctx, title.lines, width / 2, 380 * s, title.size * s * 1.02)
+  ctx.strokeStyle = '#8a6a30'
+  ctx.lineWidth = 1.5 * s
+  ctx.beginPath()
+  ctx.moveTo(width / 2 - 90 * s, y + 4 * s)
+  ctx.lineTo(width / 2 + 90 * s, y + 4 * s)
+  ctx.stroke()
+  ctx.fillStyle = '#24160b'
+  ctx.font = `${28 * s}px ${fonts.serif}`
+  const room = Math.max(1, Math.floor((height - b - 70 * s - (y + 44 * s)) / (34 * s)))
+  drawLines(ctx, wrap(ctx, item.description, maxW, room), width / 2, y + 44 * s, 34 * s)
+  if (item.isNew) stamp(ctx, newLabel, width - 150 * s, 120 * s, 34 * s, fonts)
+  chipCorners(ctx, width, height, rng, 'rgba(60, 40, 20, 0.9)')
+  return toTexture(canvas, { anisotropy: 8 })
 }
 
 // Shared card backs (one per deck)
@@ -602,11 +707,8 @@ export const sepiaPhoto = (image, { size = 512, aspect = 1.15 / 1.4 } = {}) => {
 
 // ─── Stack tokens and books ───────────────────────────────────────────────────
 
-// Top of a round token: wood (or brass) with the name carved in
-export const tokenFace = (text, fonts, { size = 256, brass = false } = {}) => {
-  const [canvas, ctx] = canvas2d(size, size)
-  const rng = seeded(hashString(text))
-  ctx.fillStyle = brass ? '#b28a48' : '#6b4526'
+const tokenBase = (ctx, size, rng, brass) => {
+  ctx.fillStyle = brass ? '#a8803e' : '#5e3b20'
   ctx.fillRect(0, 0, size, size)
   if (!brass) {
     for (let i = 0; i < 30; i++) {
@@ -617,27 +719,326 @@ export const tokenFace = (text, fonts, { size = 256, brass = false } = {}) => {
       ctx.stroke()
     }
   }
-  age(ctx, size, size, rng, { edge: 0.5, blotches: 4, ink: '30, 15, 0' })
-  ctx.strokeStyle = brass ? 'rgba(60, 40, 10, 0.8)' : 'rgba(25, 12, 2, 0.8)'
-  ctx.lineWidth = 5
+  age(ctx, size, size, rng, { edge: 0.45, blotches: 4, ink: '30, 15, 0' })
+  ctx.strokeStyle = brass ? 'rgba(60, 40, 10, 0.85)' : 'rgba(239, 220, 175, 0.55)'
+  ctx.lineWidth = size * 0.02
   ctx.beginPath()
-  ctx.arc(size / 2, size / 2, size * 0.42, 0, Math.PI * 2)
+  ctx.arc(size / 2, size / 2, size * 0.44, 0, Math.PI * 2)
   ctx.stroke()
-  const { size: fs, lines } = fitFont(ctx, text, (s) => `${s}px ${fonts.caps}`, 54, 18, size * 0.74, 2)
+}
+
+// Inlaid lettering: dark on brass, bone on wood
+const inlay = (ctx, lines, x, top, lh, brass, weight) => {
+  if (!brass) {
+    ctx.lineWidth = weight * 2.6
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = 'rgba(20, 8, 2, 0.95)'
+    lines.forEach((line, i) => ctx.strokeText(line, x, top + i * lh))
+  }
+  ctx.fillStyle = brass ? '#21140a' : '#f2e2ba'
+  drawBold(ctx, lines, x, top, lh, weight)
+}
+
+// Top of a round token on the table: the name, as big as it fits
+export const tokenFace = (text, fonts, { size = 256, brass = false } = {}) => {
+  const [canvas, ctx] = canvas2d(size, size)
+  tokenBase(ctx, size, seeded(hashString(text)), brass)
+  const { size: fs, lines } = fitBest(ctx, text, (s) => `${s}px ${fonts.caps}`, 78, 26, size * 0.8, 2)
   ctx.font = `${fs}px ${fonts.caps}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  const top = size / 2 - ((lines.length - 1) * fs) / 2
-  if (brass) {
-    ctx.fillStyle = '#2a1904'
+  const lh = fs * 0.95
+  inlay(ctx, lines, size / 2, size / 2 - ((lines.length - 1) * lh) / 2, lh, brass, size * 0.008)
+  return toTexture(canvas, { anisotropy: 8 })
+}
+
+// Token close up: the name, then where it was used
+export const tokenDetail = (text, usedLabel, places, fonts, { size = 512, brass = false } = {}) => {
+  const [canvas, ctx] = canvas2d(size, size)
+  tokenBase(ctx, size, seeded(hashString(text)), brass)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const name = fitFont(ctx, text, (s) => `${s}px ${fonts.caps}`, 92, 36, size * 0.66, 1)
+  ctx.font = `${name.size}px ${fonts.caps}`
+  const listed = places.length ? places : ['—']
+  const placesFont = listed.length > 4 ? 26 : 30
+  const block = name.size + 30 + 26 + listed.length * placesFont * 1.15
+  let y = size / 2 - block / 2 + name.size / 2
+  inlay(ctx, name.lines, size / 2, y, 0, brass, 2)
+  y += name.size / 2 + 26
+  ctx.fillStyle = brass ? 'rgba(33, 20, 10, 0.8)' : 'rgba(242, 226, 186, 0.75)'
+  ctx.font = `italic 24px ${fonts.serif}`
+  ctx.fillText(usedLabel, size / 2, y)
+  y += 24 + placesFont * 0.7
+  ctx.font = `${placesFont}px ${fonts.caps}`
+  listed.slice(0, 6).forEach((place, i) => {
+    const line = wrap(ctx, place, size * 0.62, 1)
+    inlay(ctx, line, size / 2, y + i * placesFont * 1.15, 0, brass, 0.6)
+  })
+  return toTexture(canvas, { anisotropy: 8 })
+}
+
+// ─── Portfolio prints ─────────────────────────────────────────────────────────
+
+// A photographic print with a wide white border and a caption inked below.
+// Same layout at both sizes (the print's mesh has this aspect): image above, caption
+// zone below. `detail` adds the summary under the title.
+export const PRINT_ASPECT = 1.2 // width / height
+export const printFace = (image, item, fonts, { width = 768, detail = false } = {}) => {
+  const height = Math.round(width / PRINT_ASPECT)
+  const [canvas, ctx] = canvas2d(width, height)
+  const rng = seeded(hashString(item.title))
+  ctx.fillStyle = '#efe6d0'
+  ctx.fillRect(0, 0, width, height)
+  const m = width * 0.04
+  const iw = width - m * 2
+  const ih = Math.round(iw * (detail ? 0.6 : 0.5))
+  if (image) {
+    const scale = Math.max(iw / image.width, ih / image.height)
+    const w = image.width * scale
+    const h = image.height * scale
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(m, m, iw, ih)
+    ctx.clip()
+    ctx.drawImage(image, m + (iw - w) / 2, m, w, h)
+    // old print: warm, slightly faded
+    ctx.fillStyle = 'rgba(150, 100, 40, 0.18)'
+    ctx.fillRect(m, m, iw, ih)
+    ctx.restore()
   } else {
-    // bone inlay: reads by candlelight, a dark groove round it
-    ctx.lineWidth = 4
-    ctx.strokeStyle = 'rgba(20, 8, 2, 0.9)'
-    lines.forEach((line, i) => ctx.strokeText(line, size / 2, top + i * fs))
-    ctx.fillStyle = '#efdcaf'
+    // no picture (blocked or still loading): an engraved plate
+    ctx.fillStyle = '#2a1d14'
+    ctx.fillRect(m, m, iw, ih)
+    drawSigil(ctx, m + iw / 2, m + ih / 2, ih * 0.3, hashString(item.title), '#b88a3e', width * 0.004)
   }
-  lines.forEach((line, i) => ctx.fillText(line, size / 2, top + i * fs))
+  ctx.strokeStyle = 'rgba(40, 25, 10, 0.5)'
+  ctx.lineWidth = 2
+  ctx.strokeRect(m, m, iw, ih)
+  age(ctx, width, height, rng, { edge: 0.35, blotches: 6 })
+  const s = width / 768
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#1f1309'
+  const capTop = m + ih
+  const capH = height - capTop
+  if (!detail) {
+    // "Moneo Domus - Page d'administration": the project in red, the subject big
+    const cut = item.title.indexOf(' - ')
+    const project = cut > 0 ? item.title.slice(0, cut) : ''
+    const subject = cut > 0 ? item.title.slice(cut + 3) : item.title
+    let top = capTop + 20 * s
+    if (project) {
+      ctx.fillStyle = '#7a1712'
+      ctx.font = `${54 * s}px ${fonts.caps}`
+      drawBold(ctx, [project], width / 2, top + 48 * s, 0, 2.4 * s)
+      top += 64 * s
+    }
+    ctx.fillStyle = '#1f1309'
+    const room = height - top - 14 * s
+    const t = fitBest(ctx, subject, (z) => `${z * s}px ${fonts.caps}`, 76, 36, iw - 20 * s, 2)
+    ctx.font = `${t.size * s}px ${fonts.caps}`
+    const lh = t.size * s * 0.98
+    const block = lh * t.lines.length
+    drawBold(ctx, t.lines, width / 2, top + (room - block) / 2 + t.size * s * 0.78, lh, 3 * s)
+  } else {
+    const t = fitFont(ctx, item.title, (z) => `${z * s}px ${fonts.caps}`, 40, 26, iw, 1)
+    ctx.font = `${t.size * s}px ${fonts.caps}`
+    let y = drawLines(ctx, t.lines, width / 2, capTop + 52 * s, t.size * s)
+    ctx.fillStyle = '#3a2412'
+    ctx.font = `italic ${24 * s}px ${fonts.serif}`
+    drawLines(ctx, wrap(ctx, item.summary, iw - 30 * s, 3), width / 2, y + 12 * s, 29 * s)
+  }
+  return toTexture(canvas, { anisotropy: 8 })
+}
+
+// ─── CV ───────────────────────────────────────────────────────────────────────
+
+// The CV flowed onto A4 sheets of parchment. Returns, for each sheet, the close-up
+// page and a face for the table (its main heading in big letters over the text's
+// grey).
+const SHEET_W = 1024
+const SHEET_H = 1448
+export const SHEET_ASPECT = SHEET_W / SHEET_H
+
+export const cvSheets = (cv, labels, fonts, { scale = 1 } = {}) => {
+  const k = scale
+  const M = 84
+  const maxW = SHEET_W - M * 2
+  const pages = []
+  let ctx = null
+  let y = 0
+  let section = null
+  const ink = '#1f1309'
+  const red = '#7a1712'
+  const newPage = () => {
+    const [canvas, c] = canvas2d(SHEET_W, SHEET_H)
+    const rng = seeded(97 + pages.length * 13)
+    parchmentBase(c, SHEET_W, SHEET_H, rng, '#ead9b4')
+    c.strokeStyle = 'rgba(40, 25, 10, 0.55)'
+    c.lineWidth = 2
+    c.strokeRect(36, 36, SHEET_W - 72, SHEET_H - 72)
+    c.textBaseline = 'alphabetic'
+    pages.push({ canvas, heading: section })
+    ctx = c
+    y = M
+    // folio
+    c.fillStyle = 'rgba(40, 25, 10, 0.7)'
+    c.font = `26px ${fonts.caps}`
+    c.textAlign = 'center'
+    c.fillText(roman(pages.length), SHEET_W / 2, SHEET_H - 52)
+  }
+  const room = (h) => {
+    if (!ctx || y + h > SHEET_H - M - 30) newPage()
+  }
+  const text = (content, { font, size, lh = size * 1.3, color = ink, align = 'left', gap = 0, indent = 0 }) => {
+    const family = font === 'caps' ? fonts.caps : fonts.serif
+    const style = font === 'italic' ? 'italic ' : ''
+    ctx.font = `${style}${size}px ${family}`
+    const lines = wrap(ctx, content, maxW - indent, 99)
+    for (const line of lines) {
+      room(lh)
+      ctx.font = `${style}${size}px ${family}`
+      ctx.fillStyle = color
+      ctx.textAlign = align
+      ctx.fillText(line, align === 'center' ? SHEET_W / 2 : M + indent, y + size)
+      y += lh
+    }
+    y += gap
+  }
+  const heading = (title) => {
+    room((64 + 90) * k)
+    // (the heading opens the sheet: it names it)
+    const page = pages[pages.length - 1]
+    if (!page.heading || y < M + 40 * k) page.heading = title
+    section = title
+    y += 18 * k
+    ctx.font = `${46 * k}px ${fonts.caps}`
+    ctx.fillStyle = red
+    ctx.textAlign = 'left'
+    ctx.fillText(title, M, y + 46 * k)
+    y += 60 * k
+    ctx.strokeStyle = 'rgba(122, 23, 18, 0.6)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(M, y)
+    ctx.lineTo(SHEET_W - M, y)
+    ctx.stroke()
+    y += 22 * k
+  }
+  const bullet = (content) => {
+    room(37 * k)
+    // the dot goes on the sheet where the item starts (it may run on to the next one)
+    const start = y
+    const sheet = ctx
+    text(content, { font: 'serif', size: 29 * k, lh: 37 * k, indent: 28 * k })
+    sheet.fillStyle = red
+    sheet.beginPath()
+    sheet.arc(M + 9 * k, start + 19 * k, 5 * k, 0, Math.PI * 2)
+    sheet.fill()
+  }
+  // description lines: "- …" are bullets, the others paragraphs
+  const description = (lines) => {
+    for (const line of lines ?? []) {
+      const bulleted = /^\s*[-•]\s+/.test(line)
+      if (bulleted) bullet(line.replace(/^\s*[-•]\s+/, ''))
+      else text(line, { font: 'serif', size: 29 * k, lh: 37 * k, gap: 4 })
+    }
+  }
+
+  newPage()
+  text(cv.name ?? '', { font: 'caps', size: 74 * k, lh: 84 * k, align: 'center' })
+  text(cv.title ?? '', { font: 'italic', size: 38 * k, lh: 46 * k, align: 'center', color: '#3a2412' })
+  if (cv.subtitle) text(cv.subtitle, { font: 'serif', size: 30 * k, lh: 40 * k, align: 'center', color: '#3a2412' })
+  const contacts = (cv.contact ?? []).map((c) => c.value).filter(Boolean)
+  if (contacts.length) text(contacts.join('  ·  '), { font: 'serif', size: 24 * k, lh: 32 * k, align: 'center', color: '#5a3a22', gap: 10 })
+  if (cv.about) {
+    heading(labels.profile)
+    text(cv.about, { font: 'serif', size: 30 * k, lh: 39 * k, gap: 6 })
+  }
+  if (cv.coreSkills?.length) {
+    heading(labels.coreSkills)
+    text(cv.coreSkills.join('  ·  '), { font: 'italic', size: 30 * k, lh: 39 * k, gap: 6 })
+  }
+  if (cv.experience?.length) {
+    heading(labels.experience)
+    for (const exp of cv.experience) {
+      room(140 * k)
+      text(exp.place ?? '', { font: 'caps', size: 36 * k, lh: 42 * k })
+      text([exp.title, exp.period].filter(Boolean).join(' — '), { font: 'italic', size: 27 * k, lh: 35 * k, color: '#5a3a22', gap: 4 })
+      description(exp.description)
+      y += 18 * k
+    }
+  }
+  if (cv.education?.length) {
+    heading(labels.education)
+    for (const edu of cv.education) {
+      room(100 * k)
+      text(edu.place ?? '', { font: 'caps', size: 32 * k, lh: 38 * k })
+      text([edu.title, edu.period].filter(Boolean).join(' — '), { font: 'italic', size: 27 * k, lh: 35 * k, color: '#5a3a22', gap: 4 })
+      description(edu.description)
+      y += 12 * k
+    }
+  }
+  if (cv.languages?.length) {
+    heading(labels.languages)
+    text(cv.languages.map((l) => [l.name, l.level].filter(Boolean).join(' — ')).join('  ·  '), { font: 'serif', size: 29 * k, lh: 37 * k, gap: 6 })
+  }
+  if (cv.activities?.length) {
+    heading(labels.activities)
+    text(cv.activities.join('  ·  '), { font: 'serif', size: 29 * k, lh: 37 * k })
+  }
+
+  return pages.map(({ canvas, heading: title }, index) => ({
+    detail: toTexture(canvas, { anisotropy: 8 }),
+    rest: sheetRest(canvas, index === 0 ? labels.cv : title ?? labels.cv, index, fonts),
+    title: index === 0 ? labels.cv : title ?? labels.cv,
+  }))
+}
+
+// The sheet as seen on the table: its own text, faded, under a big heading
+const sheetRest = (page, title, index, fonts) => {
+  const width = 512
+  const height = Math.round(width / SHEET_ASPECT)
+  const [canvas, ctx] = canvas2d(width, height)
+  ctx.drawImage(page, 0, 0, width, height)
+  ctx.fillStyle = 'rgba(234, 217, 180, 0.72)'
+  ctx.fillRect(0, 0, width, height)
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#1f1309'
+  const t = fitBest(ctx, title, (z) => `${z}px ${fonts.caps}`, 104, 40, width - 60, 2)
+  ctx.font = `${t.size}px ${fonts.caps}`
+  const lh = t.size
+  drawBold(ctx, t.lines, width / 2, height * 0.42 - ((t.lines.length - 1) * lh) / 2, lh, 3)
+  ctx.fillStyle = '#7a1712'
+  ctx.font = `64px ${fonts.caps}`
+  drawBold(ctx, [roman(index + 1)], width / 2, height * 0.42 + lh * t.lines.length + 40, 0, 2)
+  return toTexture(canvas, { anisotropy: 8 })
+}
+
+// ─── Grimoires (the tools) ───────────────────────────────────────────────────
+
+// Inside of a grimoire's cover: marbled endpaper
+export const endpaper = (seed, { width = 512, height = 704 } = {}) => {
+  const [canvas, ctx] = canvas2d(width, height)
+  const rng = seeded(seed)
+  ctx.fillStyle = '#3a1712'
+  ctx.fillRect(0, 0, width, height)
+  for (let i = 0; i < 160; i++) {
+    ctx.strokeStyle = `rgba(${rng() < 0.5 ? '200, 150, 80' : '20, 40, 60'}, ${0.08 + rng() * 0.18})`
+    ctx.lineWidth = 1 + rng() * 5
+    ctx.beginPath()
+    const x0 = rng() * width
+    for (let y = 0; y <= height; y += 20) ctx.lineTo(x0 + Math.sin(y * 0.02 + i) * (10 + rng() * 30), y)
+    ctx.stroke()
+  }
+  age(ctx, width, height, rng, { ink: '0, 0, 0', edge: 0.6, blotches: 4 })
+  return toTexture(canvas)
+}
+
+// First page of a grimoire, under the interface that opens on it
+export const blankPage = ({ width = 512, height = 704 } = {}) => {
+  const [canvas, ctx] = canvas2d(width, height)
+  parchmentBase(ctx, width, height, seeded(5), '#ead9b4')
   return toTexture(canvas)
 }
 
@@ -660,22 +1061,10 @@ export const bookCover = (text, index, fonts, { width = 512, height = 704 } = {}
   drawSigil(ctx, width / 2, height * 0.36, width * 0.2, seed, gold, 3)
   ctx.fillStyle = gold
   ctx.textAlign = 'center'
-  const t = fitFont(ctx, text, (s) => `${s}px ${fonts.caps}`, 70, 30, width - 110, 2)
+  const t = fitFont(ctx, text, (s) => `${s}px ${fonts.caps}`, 88, 40, width - 100, 2)
   ctx.font = `${t.size}px ${fonts.caps}`
-  drawLines(ctx, t.lines, width / 2, height * 0.66, t.size * 1.05)
-  return toTexture(canvas)
-}
-
-// Page edges seen on the book's sides
-export const pageEdges = () => {
-  const [canvas, ctx] = canvas2d(64, 64)
-  ctx.fillStyle = '#d9c9a4'
-  ctx.fillRect(0, 0, 64, 64)
-  for (let y = 0; y < 64; y += 2) {
-    ctx.fillStyle = `rgba(80, 60, 30, ${0.1 + (y % 6 === 0 ? 0.15 : 0)})`
-    ctx.fillRect(0, y, 64, 1)
-  }
-  return toTexture(canvas)
+  drawBold(ctx, t.lines, width / 2, height * 0.68, t.size * 1.02, 2.2)
+  return toTexture(canvas, { anisotropy: 8 })
 }
 
 // Die faces 1–6 (bone)
