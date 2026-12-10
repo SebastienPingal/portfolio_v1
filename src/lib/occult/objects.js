@@ -229,9 +229,9 @@ export const makeSeal = (reliefTexture, labelTexture, materials, payload, seed =
   spill.position.y = 0.006
   spill.scale.set(1, 1, 0.85 + rng() * 0.2)
   group.add(spill)
-  const tag = new Mesh(new PlaneGeometry(0.9, 0.22), new MeshStandardMaterial({ map: labelTexture, roughness: 0.9 }))
+  const tag = new Mesh(new PlaneGeometry(1.0, 0.33), new MeshStandardMaterial({ map: labelTexture, roughness: 0.9 }))
   tag.rotation.x = -Math.PI / 2
-  tag.position.set(0, 0.003, 0.46)
+  tag.position.set(0, 0.003, 0.5)
   tag.userData.noShadow = true
   group.add(tag)
   castAndReceive(group)

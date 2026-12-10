@@ -1,5 +1,5 @@
 import localFont from 'next/font/local'
-import { IM_Fell_English, IM_Fell_English_SC, Nunito, Orbitron } from 'next/font/google'
+import { Germania_One, IM_Fell_English, IM_Fell_English_SC, Nunito, Orbitron } from 'next/font/google'
 
 export const cereal = localFont({
   src: [
@@ -71,6 +71,15 @@ export const occultCaps = IM_Fell_English_SC({
   subsets: ['latin'],
   weight: ['400'],
   variable: '--font-occult-caps',
+  display: 'swap',
+  preload: false,
+})
+
+// Heavy painted lettering for what is read from afar on the table (low resolution)
+export const occultDisplay = Germania_One({
+  subsets: ['latin'],
+  weight: ['400'],
+  variable: '--font-occult-display',
   display: 'swap',
   preload: false,
 })

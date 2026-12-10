@@ -110,8 +110,8 @@ void main() {
   vec2 q = vUv - 0.5;
   c *= 1.0 - dot(q, q) * 0.9;
   c *= uDim;
-  c += (hash(px + fract(uTime * 0.37) * 97.0) - 0.5) * 0.05;
-  float levels = 24.0;
+  c += (hash(px + fract(uTime * 0.37) * 97.0) - 0.5) * 0.03;
+  float levels = 32.0;
   c = floor(c * levels + bayer4(px)) / levels;
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`

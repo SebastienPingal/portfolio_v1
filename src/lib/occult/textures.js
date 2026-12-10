@@ -46,17 +46,20 @@ export const themeFonts = () => {
   const style = getComputedStyle(document.body)
   const serif = style.getPropertyValue('--font-occult').trim() || 'Georgia, serif'
   const caps = style.getPropertyValue('--font-occult-caps').trim() || serif
-  return { serif, caps }
+  const display = style.getPropertyValue('--font-occult-display').trim() || caps
+  return { serif, caps, display }
 }
 
+// Waits for the faces themselves: only each list's first family (its "Fallback" face
+// is a local() alias that fails to load, and would reject the whole load early)
 export const loadThemeFonts = async (fonts) => {
-  try {
-    await Promise.all([
-      document.fonts.load(`40px ${fonts.serif}`),
-      document.fonts.load(`italic 40px ${fonts.serif}`),
-      document.fonts.load(`40px ${fonts.caps}`),
-    ])
-  } catch {}
+  const first = (family) => family.split(',')[0].trim()
+  await Promise.allSettled([
+    document.fonts.load(`40px ${first(fonts.serif)}`),
+    document.fonts.load(`italic 40px ${first(fonts.serif)}`),
+    document.fonts.load(`40px ${first(fonts.caps)}`),
+    document.fonts.load(`40px ${first(fonts.display)}`),
+  ])
 }
 
 // Greedy word wrap; the last allowed line ends with an ellipsis if text remains
@@ -367,38 +370,79 @@ const chipCorners = (ctx, w, h, rng, color = 'rgba(40, 24, 10, 0.9)') => {
   }
 }
 
-// Experience card on the table: only what reads from afar, in big letters
+// ─── Faces seen from afar: flat colour, heavy black ink ───────────────────────
+// The world is rendered at low resolution: what is read there must be big, black and
+// thick on a flat ground (no stains under the letters, no small text).
+const INK = '#140a04'
+
+const flatGround = (ctx, w, h, rng, color) => {
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, w, h)
+  // faint fibres and darker edges, kept well below the ink
+  for (let i = 0; i < (w * h) / 180; i++) {
+    ctx.fillStyle = `rgba(70, 35, 8, ${rng() * 0.07})`
+    ctx.fillRect(rng() * w, rng() * h, 2 + rng() * 3, 2 + rng() * 3)
+  }
+  const edge = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.45, w / 2, h / 2, Math.max(w, h) * 0.75)
+  edge.addColorStop(0, 'rgba(60, 25, 5, 0)')
+  edge.addColorStop(1, 'rgba(60, 25, 5, 0.3)')
+  ctx.fillStyle = edge
+  ctx.fillRect(0, 0, w, h)
+}
+
+// Lettering in a band, as big as it fits (1-2 lines), centred between top and bottom
+const bandText = (ctx, text, font, top, bottom, maxWidth, maxSize, minSize, weight) => {
+  const t = fitBest(ctx, text, (z) => `${z}px ${font}`, maxSize, minSize, maxWidth, 2)
+  ctx.font = `${t.size}px ${font}`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const lh = t.size * 0.9
+  const y = (top + bottom) / 2 - ((t.lines.length - 1) * lh) / 2 + t.size * 0.04
+  drawBold(ctx, t.lines, ctx.canvas.width / 2, y, lh, weight)
+  ctx.textBaseline = 'alphabetic'
+}
+
+// Card: frame, title band (below the pin), big sigil, footer band
+const boldCard = (ctx, width, height, { ground, title, footer, seed, rng, fonts, frame = 12, titleTop = 70 }) => {
+  const s = width / 512
+  flatGround(ctx, width, height, rng, ground)
+  ctx.strokeStyle = INK
+  ctx.fillStyle = INK
+  ctx.lineWidth = frame * s
+  const inset = 8 * s + (frame * s) / 2
+  ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2)
+  const bandBottom = 250 * s
+  const footTop = height - 150 * s
+  ctx.lineWidth = 8 * s
+  for (const y of [bandBottom, footTop]) {
+    ctx.beginPath()
+    ctx.moveTo(inset, y)
+    ctx.lineTo(width - inset, y)
+    ctx.stroke()
+  }
+  ctx.fillStyle = INK
+  bandText(ctx, title.toUpperCase(), fonts.display, titleTop * s, bandBottom, width - 64 * s, 104 * s, 40 * s, 2.5 * s)
+  drawSigil(ctx, width / 2, (bandBottom + footTop) / 2, 118 * s, seed, INK, 11 * s)
+  if (footer) {
+    ctx.fillStyle = INK
+    bandText(ctx, footer, fonts.display, footTop, height - inset, width - 64 * s, 80 * s, 36 * s, 2 * s)
+  }
+  return { bandBottom, footTop }
+}
+
+// Experience card on the table: the place, a sigil, the years (the pin sits above the
+// title band)
 export const experienceRest = (item, index, fonts, { width = 512, height = 742, currentLabel = '' } = {}) => {
   const [canvas, ctx] = canvas2d(width, height)
   const seed = hashString(item.place + item.title)
-  const rng = seeded(seed)
-  parchmentBase(ctx, width, height, rng, '#ead9b4')
-  const ink = '#1f1309'
-  const red = '#7a1712'
-  frame(ctx, width, height, ink, 18)
-  ctx.lineWidth = 5
-  ctx.strokeRect(18, 18, width - 36, height - 36)
-  const s = width / 512
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'alphabetic'
-
-  drawSigil(ctx, width / 2, 150 * s, 58 * s, seed, red, 4 * s)
-
-  const maxW = width - 70 * s
-  ctx.fillStyle = ink
-  const place = fitBest(ctx, item.place, (z) => `${z * s}px ${fonts.caps}`, 92, 44, maxW, 2)
-  ctx.font = `${place.size * s}px ${fonts.caps}`
-  let y = drawBold(ctx, place.lines, width / 2, 300 * s, place.size * s * 0.98, 2.2 * s)
-
-  ctx.fillStyle = '#3a2412'
-  const role = fitFont(ctx, item.title, (z) => `italic ${z * s}px ${fonts.serif}`, 46, 30, maxW, 2)
-  ctx.font = `italic ${role.size * s}px ${fonts.serif}`
-  y = drawBold(ctx, role.lines, width / 2, y + 18 * s, role.size * s * 1.05, 1.2 * s)
-
-  ctx.fillStyle = red
-  ctx.font = `${50 * s}px ${fonts.caps}`
-  drawBold(ctx, [yearsOf(item.period, item.current, currentLabel)], width / 2, height - 78 * s, 0, 1.6 * s)
-  chipCorners(ctx, width, height, rng)
+  boldCard(ctx, width, height, {
+    ground: '#dc9858',
+    title: item.place,
+    footer: yearsOf(item.period, item.current, currentLabel),
+    seed,
+    rng: seeded(seed),
+    fonts,
+  })
   return toTexture(canvas, { anisotropy: 8 })
 }
 
@@ -475,40 +519,42 @@ const projectBase = (ctx, width, height, rng) => {
   return b
 }
 
-const stamp = (ctx, text, x, y, size, fonts) => {
+const stamp = (ctx, text, x, y, size, font) => {
   ctx.save()
   ctx.translate(x, y)
   ctx.rotate(0.3)
   ctx.strokeStyle = '#a3221a'
   ctx.fillStyle = '#a3221a'
   ctx.lineWidth = size * 0.12
-  ctx.font = `${size}px ${fonts.caps}`
+  ctx.font = `${size}px ${font}`
   const w = ctx.measureText(text).width + size
+  ctx.fillRect(-w / 2, -size * 0.85, w, size * 1.3)
+  ctx.strokeStyle = INK
+  ctx.lineWidth = size * 0.08
   ctx.strokeRect(-w / 2, -size * 0.85, w, size * 1.3)
   ctx.textAlign = 'center'
-  drawBold(ctx, [text], 0, size * 0.12, 0, size * 0.04)
+  ctx.fillStyle = '#f6e7c0'
+  drawBold(ctx, [text], 0, size * 0.12, 0, size * 0.03)
   ctx.restore()
 }
 
-// Project card on the table: the name, big
+// Project card on the table: bone ground in a heavy black frame, the name, a sigil,
+// the card's number; a red stamp on the new ones
 export const projectRest = (item, index, fonts, { width = 512, height = 742, newLabel = '' } = {}) => {
   const [canvas, ctx] = canvas2d(width, height)
   const seed = hashString(item.title)
-  const rng = seeded(seed)
-  const b = projectBase(ctx, width, height, rng)
   const s = width / 512
-  ctx.textAlign = 'center'
-  drawSigil(ctx, width / 2, 190 * s, 84 * s, seed, '#15100c', 5 * s)
-  ctx.fillStyle = '#15100c'
-  const title = fitBest(ctx, item.title, (z) => `${z * s}px ${fonts.caps}`, 96, 44, width - b * 2 - 40 * s, 3)
-  ctx.font = `${title.size * s}px ${fonts.caps}`
-  const lh = title.size * s * 0.98
-  drawBold(ctx, title.lines, width / 2, 440 * s - ((title.lines.length - 1) * lh) / 2 + title.size * s * 0.3, lh, 2.4 * s)
-  ctx.fillStyle = '#8a6a30'
-  ctx.font = `${40 * s}px ${fonts.caps}`
-  drawBold(ctx, [roman(index + 1)], width / 2, height - b - 34 * s, 0, 1.2 * s)
-  if (item.isNew) stamp(ctx, newLabel, width - 150 * s, 110 * s, 40 * s, fonts)
-  chipCorners(ctx, width, height, rng, 'rgba(60, 40, 20, 0.9)')
+  const { bandBottom } = boldCard(ctx, width, height, {
+    ground: '#ead6a6',
+    title: item.title,
+    footer: roman(index + 1),
+    seed,
+    rng: seeded(seed),
+    fonts,
+    frame: 26,
+    titleTop: 30,
+  })
+  if (item.isNew) stamp(ctx, newLabel.toUpperCase(), width / 2, bandBottom + 150 * s, 70 * s, fonts.display)
   return toTexture(canvas, { anisotropy: 8 })
 }
 
@@ -536,7 +582,7 @@ export const projectDetail = (item, index, fonts, { width = 640, height = 928, n
   ctx.font = `${28 * s}px ${fonts.serif}`
   const room = Math.max(1, Math.floor((height - b - 70 * s - (y + 44 * s)) / (34 * s)))
   drawLines(ctx, wrap(ctx, item.description, maxW, room), width / 2, y + 44 * s, 34 * s)
-  if (item.isNew) stamp(ctx, newLabel, width - 150 * s, 120 * s, 34 * s, fonts)
+  if (item.isNew) stamp(ctx, newLabel, width - 150 * s, 120 * s, 34 * s, fonts.caps)
   chipCorners(ctx, width, height, rng, 'rgba(60, 40, 20, 0.9)')
   return toTexture(canvas, { anisotropy: 8 })
 }
@@ -589,14 +635,14 @@ export const brassPlate = (text, fonts, { width = 1024, height = 220 } = {}) => 
   ctx.strokeStyle = 'rgba(50, 30, 5, 0.8)'
   ctx.lineWidth = 4
   ctx.strokeRect(14, 14, width - 28, height - 28)
-  const { size, lines } = fitFont(ctx, text, (s) => `${s}px ${fonts.caps}`, 130, 40, width * 0.86, 1)
-  ctx.font = `${size}px ${fonts.caps}`
+  const { size, lines } = fitFont(ctx, text.toUpperCase(), (s) => `${s}px ${fonts.display}`, 150, 40, width * 0.84, 1)
+  ctx.font = `${size}px ${fonts.display}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = 'rgba(255, 240, 210, 0.45)'
-  ctx.fillText(lines[0], width / 2 + 2, height / 2 + 4)
-  ctx.fillStyle = '#2b1a06'
-  ctx.fillText(lines[0], width / 2, height / 2 + 2)
+  ctx.fillText(lines[0], width / 2 + 3, height / 2 + 5)
+  ctx.fillStyle = INK
+  drawBold(ctx, lines, width / 2, height / 2 + 2, 0, 3)
   // screws
   for (const x of [40, width - 40]) {
     ctx.fillStyle = '#5b4118'
@@ -617,30 +663,36 @@ export const brassPlate = (text, fonts, { width = 1024, height = 220 } = {}) => 
 export const parchmentNote = (title, body, fonts, { width = 1024, height = 420 } = {}) => {
   const [canvas, ctx] = canvas2d(width, height)
   const rng = seeded(hashString(title))
-  parchmentBase(ctx, width, height, rng)
-  ctx.fillStyle = '#24160b'
+  flatGround(ctx, width, height, rng, '#e8d4a6')
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 6
+  ctx.strokeRect(22, 22, width - 44, height - 44)
+  ctx.fillStyle = INK
   ctx.textAlign = 'left'
-  const t = fitFont(ctx, title, (s) => `${s}px ${fonts.caps}`, 56, 30, width - 120, 2)
-  ctx.font = `${t.size}px ${fonts.caps}`
-  let y = drawLines(ctx, t.lines, 60, 60 + t.size * 0.8, t.size * 1.05)
-  ctx.font = `italic 34px ${fonts.serif}`
-  drawLines(ctx, wrap(ctx, body, width - 120, 6), 60, y + 26, 40)
-  return toTexture(canvas)
+  const t = fitFont(ctx, title.toUpperCase(), (s) => `${s}px ${fonts.display}`, 84, 40, width - 110, 2)
+  ctx.font = `${t.size}px ${fonts.display}`
+  const y = drawBold(ctx, t.lines, 55, 50 + t.size * 0.8, t.size * 0.95, 2.4)
+  ctx.fillStyle = '#5a1a0e'
+  const b = fitFont(ctx, body, (s) => `${s}px ${fonts.display}`, 56, 34, width - 110, 3)
+  ctx.font = `${b.size}px ${fonts.display}`
+  drawBold(ctx, b.lines, 55, y + 10, b.size * 1.05, 1.2)
+  return toTexture(canvas, { anisotropy: 8 })
 }
 
 // Small paper label (under a wax seal, on a token…)
-export const label = (text, fonts, { width = 512, height = 128, base = '#e2d2ae', ink = '#24160b' } = {}) => {
+export const label = (text, fonts, { width = 512, height = 168, base = '#e2d2ae' } = {}) => {
   const [canvas, ctx] = canvas2d(width, height)
   const rng = seeded(hashString(text))
   ctx.fillStyle = base
   ctx.fillRect(0, 0, width, height)
   age(ctx, width, height, rng, { edge: 0.4, blotches: 5 })
-  const { size, lines } = fitFont(ctx, text, (s) => `${s}px ${fonts.caps}`, 64, 22, width - 40, 1)
-  ctx.font = `${size}px ${fonts.caps}`
+  const { size, lines } = fitBest(ctx, text.toUpperCase(), (s) => `${s}px ${fonts.display}`, 92, 24, width - 36, 2)
+  ctx.font = `${size}px ${fonts.display}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = ink
-  ctx.fillText(lines[0], width / 2, height / 2 + 2)
+  ctx.fillStyle = INK
+  const lh = size * 0.92
+  drawBold(ctx, lines, width / 2, height / 2 + 2 - ((lines.length - 1) * lh) / 2, lh, 1.8)
   return toTexture(canvas)
 }
 
@@ -708,7 +760,7 @@ export const sepiaPhoto = (image, { size = 512, aspect = 1.15 / 1.4 } = {}) => {
 // ─── Stack tokens and books ───────────────────────────────────────────────────
 
 const tokenBase = (ctx, size, rng, brass) => {
-  ctx.fillStyle = brass ? '#a8803e' : '#5e3b20'
+  ctx.fillStyle = brass ? '#a8803e' : '#7a4c28'
   ctx.fillRect(0, 0, size, size)
   if (!brass) {
     for (let i = 0; i < 30; i++) {
@@ -732,10 +784,10 @@ const inlay = (ctx, lines, x, top, lh, brass, weight) => {
   if (!brass) {
     ctx.lineWidth = weight * 2.6
     ctx.lineJoin = 'round'
-    ctx.strokeStyle = 'rgba(20, 8, 2, 0.95)'
+    ctx.strokeStyle = INK
     lines.forEach((line, i) => ctx.strokeText(line, x, top + i * lh))
   }
-  ctx.fillStyle = brass ? '#21140a' : '#f2e2ba'
+  ctx.fillStyle = brass ? INK : '#f6e7c0'
   drawBold(ctx, lines, x, top, lh, weight)
 }
 
@@ -743,12 +795,12 @@ const inlay = (ctx, lines, x, top, lh, brass, weight) => {
 export const tokenFace = (text, fonts, { size = 256, brass = false } = {}) => {
   const [canvas, ctx] = canvas2d(size, size)
   tokenBase(ctx, size, seeded(hashString(text)), brass)
-  const { size: fs, lines } = fitBest(ctx, text, (s) => `${s}px ${fonts.caps}`, 78, 26, size * 0.8, 2)
-  ctx.font = `${fs}px ${fonts.caps}`
+  const { size: fs, lines } = fitBest(ctx, text, (s) => `${s}px ${fonts.display}`, 92, 28, size * 0.8, 2)
+  ctx.font = `${fs}px ${fonts.display}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  const lh = fs * 0.95
-  inlay(ctx, lines, size / 2, size / 2 - ((lines.length - 1) * lh) / 2, lh, brass, size * 0.008)
+  const lh = fs * 0.9
+  inlay(ctx, lines, size / 2, size / 2 - ((lines.length - 1) * lh) / 2, lh, brass, size * 0.012)
   return toTexture(canvas, { anisotropy: 8 })
 }
 
@@ -828,16 +880,16 @@ export const printFace = (image, item, fonts, { width = 768, detail = false } = 
     const subject = cut > 0 ? item.title.slice(cut + 3) : item.title
     let top = capTop + 20 * s
     if (project) {
-      ctx.fillStyle = '#7a1712'
-      ctx.font = `${54 * s}px ${fonts.caps}`
-      drawBold(ctx, [project], width / 2, top + 48 * s, 0, 2.4 * s)
+      ctx.fillStyle = '#8a1a12'
+      ctx.font = `${58 * s}px ${fonts.display}`
+      drawBold(ctx, [project.toUpperCase()], width / 2, top + 50 * s, 0, 2 * s)
       top += 64 * s
     }
-    ctx.fillStyle = '#1f1309'
+    ctx.fillStyle = INK
     const room = height - top - 14 * s
-    const t = fitBest(ctx, subject, (z) => `${z * s}px ${fonts.caps}`, 76, 36, iw - 20 * s, 2)
-    ctx.font = `${t.size * s}px ${fonts.caps}`
-    const lh = t.size * s * 0.98
+    const t = fitBest(ctx, subject, (z) => `${z * s}px ${fonts.display}`, 84, 38, iw - 20 * s, 2)
+    ctx.font = `${t.size * s}px ${fonts.display}`
+    const lh = t.size * s * 0.92
     const block = lh * t.lines.length
     drawBold(ctx, t.lines, width / 2, top + (room - block) / 2 + t.size * s * 0.78, lh, 3 * s)
   } else {
@@ -1001,16 +1053,16 @@ const sheetRest = (page, title, index, fonts) => {
   const height = Math.round(width / SHEET_ASPECT)
   const [canvas, ctx] = canvas2d(width, height)
   ctx.drawImage(page, 0, 0, width, height)
-  ctx.fillStyle = 'rgba(234, 217, 180, 0.72)'
+  ctx.fillStyle = 'rgba(236, 220, 182, 0.86)'
   ctx.fillRect(0, 0, width, height)
   ctx.textAlign = 'center'
-  ctx.fillStyle = '#1f1309'
-  const t = fitBest(ctx, title, (z) => `${z}px ${fonts.caps}`, 104, 40, width - 60, 2)
-  ctx.font = `${t.size}px ${fonts.caps}`
+  ctx.fillStyle = INK
+  const t = fitBest(ctx, title.toUpperCase(), (z) => `${z}px ${fonts.display}`, 112, 44, width - 60, 2)
+  ctx.font = `${t.size}px ${fonts.display}`
   const lh = t.size
   drawBold(ctx, t.lines, width / 2, height * 0.42 - ((t.lines.length - 1) * lh) / 2, lh, 3)
-  ctx.fillStyle = '#7a1712'
-  ctx.font = `64px ${fonts.caps}`
+  ctx.fillStyle = '#8a1a12'
+  ctx.font = `76px ${fonts.display}`
   drawBold(ctx, [roman(index + 1)], width / 2, height * 0.42 + lh * t.lines.length + 40, 0, 2)
   return toTexture(canvas, { anisotropy: 8 })
 }
@@ -1058,11 +1110,16 @@ export const bookCover = (text, index, fonts, { width = 512, height = 704 } = {}
   age(ctx, width, height, rng, { ink: '0, 0, 0', edge: 0.65, blotches: 8 })
   const gold = '#c59a4a'
   frame(ctx, width, height, gold, 26)
-  drawSigil(ctx, width / 2, height * 0.36, width * 0.2, seed, gold, 3)
-  ctx.fillStyle = gold
+  drawSigil(ctx, width / 2, height * 0.36, width * 0.2, seed, gold, 7)
   ctx.textAlign = 'center'
-  const t = fitFont(ctx, text, (s) => `${s}px ${fonts.caps}`, 88, 40, width - 100, 2)
-  ctx.font = `${t.size}px ${fonts.caps}`
+  const t = fitBest(ctx, text.toUpperCase(), (s) => `${s}px ${fonts.display}`, 100, 40, width - 90, 2)
+  ctx.font = `${t.size}px ${fonts.display}`
+  // gilt lettering, outlined in black so it holds against the dark leather
+  ctx.lineWidth = 12
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = INK
+  t.lines.forEach((line, k) => ctx.strokeText(line, width / 2, height * 0.68 + k * t.size * 1.02))
+  ctx.fillStyle = '#f7cd6c'
   drawBold(ctx, t.lines, width / 2, height * 0.68, t.size * 1.02, 2.2)
   return toTexture(canvas, { anisotropy: 8 })
 }
