@@ -660,7 +660,7 @@ export const brassPlate = (text, fonts, { width = 1024, height = 220 } = {}) => 
 }
 
 // Parchment note: tagline and availability, hand-inked
-export const parchmentNote = (title, body, fonts, { width = 1024, height = 420 } = {}) => {
+export const parchmentNote = (title, body, fonts, { width = 1024, height = 470 } = {}) => {
   const [canvas, ctx] = canvas2d(width, height)
   const rng = seeded(hashString(title))
   flatGround(ctx, width, height, rng, '#e8d4a6')
@@ -672,10 +672,19 @@ export const parchmentNote = (title, body, fonts, { width = 1024, height = 420 }
   const t = fitFont(ctx, title.toUpperCase(), (s) => `${s}px ${fonts.display}`, 84, 40, width - 110, 2)
   ctx.font = `${t.size}px ${fonts.display}`
   const y = drawBold(ctx, t.lines, 55, 50 + t.size * 0.8, t.size * 0.95, 2.4)
-  ctx.fillStyle = '#5a1a0e'
-  const b = fitFont(ctx, body, (s) => `${s}px ${fonts.display}`, 56, 34, width - 110, 3)
+  // the body as big as the room left under the title allows (up to 4 lines)
+  ctx.fillStyle = '#3a0c04'
+  // (y is where a next title line would sit: the body's first baseline goes just under)
+  const room = height - 36 - (y + 4)
+  let b = null
+  for (let size = 64; size >= 34; size -= 2) {
+    ctx.font = `${size}px ${fonts.display}`
+    const lines = wrap(ctx, body, width - 110, 99)
+    b = { size, lines }
+    if (lines.length <= 4 && ((lines.length - 1) * 1.04 + 0.25) * size <= room) break
+  }
   ctx.font = `${b.size}px ${fonts.display}`
-  drawBold(ctx, b.lines, 55, y + 10, b.size * 1.05, 1.2)
+  drawBold(ctx, b.lines.slice(0, 4), 55, y + 4, b.size * 1.04, 2.2)
   return toTexture(canvas, { anisotropy: 8 })
 }
 
@@ -844,7 +853,7 @@ export const printFace = (image, item, fonts, { width = 768, detail = false } = 
   ctx.fillRect(0, 0, width, height)
   const m = width * 0.04
   const iw = width - m * 2
-  const ih = Math.round(iw * (detail ? 0.6 : 0.5))
+  const ih = Math.round(iw * (detail ? 0.6 : 0.42))
   if (image) {
     const scale = Math.max(iw / image.width, ih / image.height)
     const w = image.width * scale
@@ -878,20 +887,27 @@ export const printFace = (image, item, fonts, { width = 768, detail = false } = 
     const cut = item.title.indexOf(' - ')
     const project = cut > 0 ? item.title.slice(0, cut) : ''
     const subject = cut > 0 ? item.title.slice(cut + 3) : item.title
-    let top = capTop + 20 * s
+    let top = capTop + 18 * s
     if (project) {
-      ctx.fillStyle = '#8a1a12'
-      ctx.font = `${58 * s}px ${fonts.display}`
-      drawBold(ctx, [project.toUpperCase()], width / 2, top + 50 * s, 0, 2 * s)
-      top += 64 * s
+      ctx.fillStyle = '#7a120a'
+      const p = fitFont(ctx, project.toUpperCase(), (z) => `${z * s}px ${fonts.display}`, 74, 44, iw - 20 * s, 1)
+      ctx.font = `${p.size * s}px ${fonts.display}`
+      drawBold(ctx, p.lines, width / 2, top + p.size * s * 0.82, 0, 3 * s)
+      top += p.size * s * 1.02
     }
     ctx.fillStyle = INK
-    const room = height - top - 14 * s
-    const t = fitBest(ctx, subject, (z) => `${z * s}px ${fonts.display}`, 84, 38, iw - 20 * s, 2)
-    ctx.font = `${t.size * s}px ${fonts.display}`
+    const room = height - top - 18 * s
+    const font = (z) => `${z * s}px ${fonts.display}`
+    let t = fitBest(ctx, subject, font, 108, 44, iw - 16 * s, 2)
+    if (t.size < 64) {
+      // a long subject: on three lines, if they fit the room and read bigger
+      const three = fitBest(ctx, subject, font, Math.floor(room / s / 3 / 0.92), 44, iw - 16 * s, 3)
+      if (three.size > t.size) t = three
+    }
+    ctx.font = font(t.size)
     const lh = t.size * s * 0.92
     const block = lh * t.lines.length
-    drawBold(ctx, t.lines, width / 2, top + (room - block) / 2 + t.size * s * 0.78, lh, 3 * s)
+    drawBold(ctx, t.lines, width / 2, top + (room - block) / 2 + t.size * s * 0.78, lh, 3.5 * s)
   } else {
     const t = fitFont(ctx, item.title, (z) => `${z * s}px ${fonts.caps}`, 40, 26, iw, 1)
     ctx.font = `${t.size * s}px ${fonts.caps}`

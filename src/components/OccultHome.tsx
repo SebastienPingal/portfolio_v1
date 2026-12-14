@@ -3,7 +3,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import { createPortal } from 'react-dom'
 import { useLocale, useTranslations } from 'next-intl'
 import { useTheme } from 'next-themes'
-import { Download, MoveUpRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, MoveUpRight } from 'lucide-react'
 
 import { usePalette } from './PaletteProvider'
 import ContactForm from './ContactForm'
@@ -29,10 +29,20 @@ import type { ProjectWithTranslations } from '@/types/project'
 // other pages send here under this palette, see OccultRedirect). An open grimoire is
 // a history entry: Back closes it.
 
-type Inspected = { kind: string; id?: string; title?: string; link?: string | null; href?: string; cv?: boolean } | null
+type Inspected = {
+  kind: string
+  id?: string
+  title?: string
+  link?: string | null
+  href?: string
+  cv?: boolean
+  // place in its gallery (cards, prints, tokens, CV sheets)
+  index?: number
+  count?: number
+} | null
 type Action = { action: 'contact' | 'open'; href?: string }
 type Rect = { left: number; top: number; width: number; height: number } | null
-type Engine = { release: () => void; openTool: (id: string) => void; destroy: () => void }
+type Engine = { release: () => void; step: (dir: number) => void; openTool: (id: string) => void; destroy: () => void }
 
 const LINKEDIN = 'https://www.linkedin.com/in/s%C3%A9bastien-pingal-582795b3/'
 const GITHUB = 'https://github.com/SebastienPingal'
@@ -321,6 +331,33 @@ function OccultScene({ projects }: { projects: ProjectWithTranslations[] }) {
           {toolFrame}
           {inspected && (
             <div className="occult-inspect-bar">
+              {inspected.count !== undefined && inspected.index !== undefined && inspected.count > 1 && (
+                <div className="occult-pager">
+                  <button
+                    type="button"
+                    className="occult-bar-button"
+                    onClick={() => engineRef.current?.step(-1)}
+                    disabled={inspected.index === 0}
+                    aria-label={t('previous')}
+                    title={t('previous')}
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <span className="occult-pager-count" aria-live="polite">
+                    {inspected.index + 1} / {inspected.count}
+                  </span>
+                  <button
+                    type="button"
+                    className="occult-bar-button"
+                    onClick={() => engineRef.current?.step(1)}
+                    disabled={inspected.index === inspected.count - 1}
+                    aria-label={t('next')}
+                    title={t('next')}
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </div>
+              )}
               {inspected.kind === 'sheet' && <span className="occult-bar-note">{t('read')}</span>}
               {inspected.cv && (
                 <>

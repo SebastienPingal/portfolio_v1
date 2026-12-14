@@ -347,6 +347,8 @@
     "opening": "The grimoire opens…",
     "read": "Scroll or drag to read",
     "downloadPdf": "Download PDF",
-    "openTab": "Open in a tab"
+    "openTab": "Open in a tab",
+    "previous": "Previous",
+    "next": "Next"
   }
 }

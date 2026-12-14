@@ -347,6 +347,8 @@
     "opening": "Le grimoire s'ouvre…",
     "read": "Molette ou glisser pour lire",
     "downloadPdf": "Télécharger le PDF",
-    "openTab": "Ouvrir dans un onglet"
+    "openTab": "Ouvrir dans un onglet",
+    "previous": "Précédent",
+    "next": "Suivant"
   }
 }

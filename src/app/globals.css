@@ -1173,6 +1173,31 @@
   cursor: progress;
 }
 
+/* Previous / next in a gallery, with the place in it */
+.occult-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.occult-pager .occult-bar-button {
+  padding-inline: 0.7rem;
+}
+
+.occult-pager .occult-bar-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.occult-pager-count {
+  min-width: 3.5rem;
+  text-align: center;
+  font-family: var(--font-occult), Georgia, serif;
+  color: #f2dcae;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
+  font-variant-numeric: tabular-nums;
+}
+
 /* "scroll to read" beside the buttons, on screens wide enough for it */
 .occult-bar-note {
   align-self: center;

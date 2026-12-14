@@ -19,7 +19,8 @@
 // a few candles and props, the wisp; no interaction).
 //
 // Usage: const table = startOccultEngine(canvas, { mode, content, onStops, onInspect, onAction, onBookRect })
-//        … table.release() (put back the examined object), table.openTool(id), table.destroy()
+//        … table.release() (put back the examined object), table.step(±1) (its gallery's
+//        previous / next), table.openTool(id), table.destroy()
 
 import {
   ACESFilmicToneMapping,
@@ -282,7 +283,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
     if (destroyed) return
     parts.portrait = O.makePortrait(photoTexture, M)
     parts.plate = O.makePlate(T.brassPlate(hero.name, fonts))
-    parts.note = O.makeParchment(T.parchmentNote(hero.tagline, hero.availability, fonts), 2.5, 1.02)
+    parts.note = O.makeParchment(T.parchmentNote(hero.tagline, hero.availability, fonts), 2.5, 1.14)
     parts.seals = [
       O.makeSeal(T.sealRelief('mail'), T.label(labels.contact, fonts), M, { action: 'contact' }, 3),
       O.makeSeal(T.sealRelief('hourglass'), T.label(labels.schedule, fonts), M, { action: 'open', href: hero.scheduleUrl }, 7),
@@ -392,6 +393,10 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
       scene.add(object)
     }
     interactives.push(...objects)
+    // Galleries: held up, an object steps to its neighbours (previous / next)
+    for (const list of [parts.experiences, parts.projects, parts.prints, tokens, parts.sheets]) {
+      list.forEach((object, index) => (object.userData.gallery = { list, index }))
+    }
     pickables = interactives.flatMap((object) => {
       const meshes = []
       object.traverse((child) => child.isMesh && meshes.push(child))
@@ -460,13 +465,13 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
       if (wide) {
         put(parts.portrait, -1.55, -0.3, 0.08)
         put(parts.plate, 0.95, -0.95, -0.02)
-        put(parts.note, 0.95, 0.12, 0.015)
-        put(parts.seals[0], 0.35, 1.0)
-        put(parts.seals[1], 1.55, 1.0)
+        put(parts.note, 0.95, 0.18, 0.015)
+        put(parts.seals[0], 0.35, 1.1)
+        put(parts.seals[1], 1.55, 1.1)
         placeCandle(-0.45, -1.4)
         scatter(-1.4, 1.5, 2.6)
-        stops.push({ section: 'hero', cx: -0.1, cz: 0.05, w: 5.0, d: 3.4 })
-        z = 1.75
+        stops.push({ section: 'hero', cx: -0.1, cz: 0.1, w: 5.0, d: 3.5 })
+        z = 1.85
       } else {
         put(parts.portrait, 0, -1.35)
         put(parts.plate, 0, 0.12, 0, 0.86)
@@ -699,7 +704,33 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
     if (object) object.userData.pan = { z: -Infinity, now: null }
     // a sheet is panned by dragging: the browser must not take the gesture
     canvas.style.touchAction = object ? 'none' : ''
-    onInspect?.(object ? object.userData.payload : null)
+    const gallery = object?.userData.gallery
+    onInspect?.(object ? { ...object.userData.payload, ...(gallery ? { index: gallery.index, count: gallery.list.length } : {}) } : null)
+  }
+
+  // The stop that shows an object on the table (the one its rest place falls in)
+  const stopOf = (object) => {
+    const z = object.userData.base.position.z
+    let best = 0
+    stops.forEach((stop, i) => {
+      if (Math.abs(z - stop.cz) < Math.abs(z - stops[best].cz)) best = i
+    })
+    const inside = stops.findIndex((stop) => Math.abs(z - stop.cz) <= stop.d / 2)
+    return inside >= 0 ? inside : best
+  }
+
+  // Previous / next in the held object's gallery; the camera follows on the table, so
+  // that putting it back leaves it in view
+  const step = (dir) => {
+    const gallery = inspected?.userData.gallery
+    const next = gallery?.list[gallery.index + dir]
+    if (!next) return
+    inspect(next)
+    lastInput = performance.now()
+    if (!home) return
+    const i = stopOf(next)
+    const current = Math.round(window.scrollY / (window.innerHeight * STOP_SCROLL))
+    if (i !== current) window.scrollTo({ top: i * window.innerHeight * STOP_SCROLL, behavior: 'instant' })
   }
 
   const openTool = (id) => {
@@ -714,7 +745,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
     pan.z += dz
     lastInput = performance.now()
   }
-  const drag = { x: 0, y: 0, down: false, moved: 0 }
+  const drag = { x: 0, y: 0, down: false, moved: 0, startX: 0, startY: 0 }
 
   const onClick = (event) => {
     setPointer(event)
@@ -735,11 +766,16 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
   const onPointerDown = (event) => {
     drag.down = true
     drag.moved = 0
-    drag.x = event.clientX
-    drag.y = event.clientY
+    drag.x = drag.startX = event.clientX
+    drag.y = drag.startY = event.clientY
   }
-  const onPointerUp = () => {
+  const onPointerUp = (event) => {
+    if (!drag.down) return
     drag.down = false
+    // a sideways swipe over a held object: previous / next
+    const dx = event.clientX - drag.startX
+    const dy = event.clientY - drag.startY
+    if (inspected && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1)
   }
   const onPointerMove = (event) => {
     setPointer(event)
@@ -856,6 +892,10 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
       if (faces && faces.showing !== data.inspect > 0.02) {
         faces.showing = data.inspect > 0.02
         if (faces.showing && !faces.texture) faces.texture = faces.detail()
+        if (!faces.showing && faces.texture) {
+          faces.texture.dispose()
+          faces.texture = null
+        }
         const map = faces.showing ? faces.texture : faces.rest
         faces.material.map = map
         if (faces.material.bumpMap) faces.material.bumpMap = map
@@ -1037,6 +1077,8 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
   const onKey = (event) => {
     if (!inspected) return
     if (event.key === 'Escape') inspect(null)
+    else if (event.key === 'ArrowLeft') step(-1)
+    else if (event.key === 'ArrowRight') step(1)
     else if (event.key === 'ArrowDown' || event.key === 'PageDown') panBy(event.key === 'PageDown' ? 0.6 : 0.15)
     else if (event.key === 'ArrowUp' || event.key === 'PageUp') panBy(event.key === 'PageUp' ? -0.6 : -0.15)
   }
@@ -1070,6 +1112,7 @@ export function startOccultEngine(canvas, { mode = 'home', content = null, reduc
     release() {
       if (inspected) inspect(null)
     },
+    step,
     openTool(id) {
       if (built) openTool(id)
       else pendingTool = id
